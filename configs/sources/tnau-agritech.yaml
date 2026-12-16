@@ -1,0 +1,50 @@
+# TNAU Agritech Portal -- source registration template.
+#
+# IMPORTANT: permission_status is deliberately 'pending'. Nothing in this file
+# asserts that TNAU has granted any permission. Discovery of URL metadata is
+# requested separately by an administrator, and content extraction stays
+# blocked until a written permission, licence or statutory basis is recorded
+# against this source in the permission ledger.
+
+source:
+  name: TNAU Agritech Portal
+  base_url: https://agritech.tnau.ac.in/
+  organisation: Tamil Nadu Agricultural University
+  category: agriculture
+  region: Tamil Nadu, India
+  country: India
+  languages:
+    - en
+    - ta
+
+collection:
+  # Start narrow. Widen only after the permission position is established.
+  scope: domain_discovery
+  crawl_depth: 2
+  max_urls: 300
+  request_delay_seconds: 2.0
+  permitted_file_types:
+    - text/html
+    - application/pdf
+  schedule: manual
+
+permission:
+  # The ONLY status this template may set. Anything stronger requires evidence
+  # recorded through POST /api/v1/sources/{id}/permissions.
+  status: pending
+  licence: unknown
+  licence_url: null
+  terms_url: null
+  attribution_text: >-
+    Tamil Nadu Agricultural University, Agritech Portal (agritech.tnau.ac.in).
+    Attribution text must be confirmed with the rights holder before any
+    republication.
+  notes: >-
+    Public accessibility does not imply a licence to republish. Before
+    requesting extraction_allowed, a person must read the portal's
+    disclaimer/terms pages (located by the discovery audit) and, where the
+    position is unclear, obtain written permission from TNAU.
+
+job:
+  reference: GG-INGEST-TNAU-001
+  type: discovery_audit

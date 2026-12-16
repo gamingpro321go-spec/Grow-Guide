@@ -1,0 +1,43 @@
+# Canonical runtime: Python 3.12 (the version the platform targets).
+FROM python:3.12-slim AS base
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1
+
+WORKDIR /app
+
+# tesseract is the optional OCR engine (Milestone 3); the Tamil and English
+# language packs are installed so scanned extension bulletins can be read.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential \
+        libpq5 \
+        tesseract-ocr \
+        tesseract-ocr-tam \
+        tesseract-ocr-eng \
+        curl \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt requirements-extraction.txt ./
+RUN pip install -r requirements.txt
+
+COPY backend/ ./backend/
+COPY connectors/ ./connectors/
+COPY migrations/ ./migrations/
+COPY configs/ ./configs/
+COPY schemas/ ./schemas/
+COPY alembic.ini ./
+
+RUN mkdir -p storage/raw storage/extracted storage/temporary storage/exports
+
+ENV PYTHONPATH=/app/backend:/app
+
+# Run as a non-root user: source documents are untrusted input.
+RUN useradd --create-home --uid 10001 foundry && chown -R foundry:foundry /app
+USER foundry
+
+EXPOSE 8000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
+    CMD curl -fsS http://127.0.0.1:8000/health || exit 1
+
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

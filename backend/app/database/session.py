@@ -1,0 +1,56 @@
+"""Engine and session management."""
+from __future__ import annotations
+
+from collections.abc import Iterator
+
+from sqlalchemy import create_engine, event
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.core.config import settings
+
+
+def _build_engine(url: str) -> Engine:
+    kwargs: dict = {"echo": settings.database_echo, "future": True}
+    if url.startswith("sqlite"):
+        # A discovery crawl holds a write transaction while it works, and the
+        # API serves reads concurrently. WAL plus a busy timeout (applied in
+        # _sqlite_pragmas below) lets those coexist instead of raising
+        # "database is locked". PostgreSQL needs none of this.
+        kwargs["connect_args"] = {"check_same_thread": False, "timeout": 30.0}
+    else:
+        kwargs["pool_pre_ping"] = True
+        kwargs["pool_size"] = 10
+        kwargs["max_overflow"] = 20
+    return create_engine(url, **kwargs)
+
+
+engine = _build_engine(settings.database_url)
+SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+
+
+@event.listens_for(Engine, "connect")
+def _sqlite_pragmas(dbapi_connection, connection_record):
+    """SQLite needs foreign keys, WAL and a busy timeout switched on per
+    connection; none of these are defaults."""
+    if type(dbapi_connection).__module__.startswith("sqlite3"):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        # WAL lets a reader proceed while a long crawl transaction writes.
+        cursor.execute("PRAGMA journal_mode=WAL")
+        # Wait rather than failing immediately when a write lock is held.
+        cursor.execute("PRAGMA busy_timeout=30000")
+        cursor.close()
+
+
+def get_db() -> Iterator[Session]:
+    """FastAPI dependency yielding a request-scoped session."""
+    db = SessionLocal()
+    try:
+        yield db
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    finally:
+        db.close()

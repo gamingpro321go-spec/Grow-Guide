@@ -1,0 +1,34 @@
+# Secrets -- never commit
+.env
+.env.*
+!.env.example
+secrets/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+.ruff_cache/
+
+# Node
+node_modules/
+dist/
+
+# Local data: source material and generated databases are never committed
+storage/raw/*
+storage/extracted/*
+storage/temporary/*
+storage/exports/*
+!storage/**/.gitkeep
+*.db
+*.sqlite
+*.sqlite3
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

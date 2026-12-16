@@ -1,0 +1,381 @@
+"""Dashboard overview: real counts plus honest per-module implementation state."""
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.api.schemas import (
+    AuditListResponse,
+    AuditLogRead,
+    ModuleStatus,
+    OverviewCounts,
+    OverviewResponse,
+)
+from app.auth.dependencies import require_any_user
+from app.core.config import settings
+from app.database.models import (
+    AuditLog,
+    ConflictRecord,
+    Crop,
+    Disease,
+    DuplicateCandidate,
+    IngestionJob,
+    KnowledgeClaim,
+    KnowledgePackage,
+    KnowledgeRecord,
+    KnowledgeSource,
+    PackageStatus,
+    PackageVersion,
+    Pest,
+    ReviewQueueItem,
+    ReviewState,
+    SourceDocument,
+    SourcePage,
+    Species,
+    User,
+    VerificationStatus,
+)
+from app.database.session import engine, get_db
+
+router = APIRouter(tags=["overview"])
+
+
+# Implementation state per dashboard area. This is the single place the UI
+# learns what is real, so no screen has to invent plausible-looking metrics.
+MODULES: tuple[ModuleStatus, ...] = (
+    ModuleStatus(
+        key="overview",
+        label="Overview",
+        milestone=1,
+        state="available",
+        detail="Live counts queried from PostgreSQL/SQLite on every request.",
+    ),
+    ModuleStatus(
+        key="data-sources",
+        label="Data Sources",
+        milestone=1,
+        state="available",
+        detail="Source registry with an append-only permission ledger.",
+    ),
+    ModuleStatus(
+        key="website-collector",
+        label="Website Collector",
+        milestone=2,
+        state="available",
+        detail="Discovery-only audits: robots, sitemaps, URL inventory, sections.",
+    ),
+    ModuleStatus(
+        key="ingestion-jobs",
+        label="Ingestion Jobs",
+        milestone=2,
+        state="available",
+        detail="Job history with full structured discovery reports.",
+    ),
+    ModuleStatus(
+        key="documents",
+        label="Documents",
+        milestone=3,
+        state="planned",
+        detail=(
+            "Document retention is blocked until a source records "
+            "extraction_allowed with a legal basis."
+        ),
+    ),
+    ModuleStatus(
+        key="extracted-knowledge",
+        label="Extracted Knowledge",
+        milestone=4,
+        state="planned",
+        detail="Awaiting the AI structuring pipeline (Milestone 4).",
+    ),
+    ModuleStatus(
+        key="species",
+        label="Species Catalogue",
+        milestone=3,
+        state="planned",
+        detail="Schema is migrated and queryable; the catalogue is intentionally empty.",
+    ),
+    ModuleStatus(
+        key="crops",
+        label="Crop Database",
+        milestone=3,
+        state="planned",
+        detail="Schema is migrated; populated from approved extractions only.",
+    ),
+    ModuleStatus(
+        key="soil-nutrients",
+        label="Soil and Nutrients",
+        milestone=3,
+        state="planned",
+        detail="Schema is migrated; populated from approved extractions only.",
+    ),
+    ModuleStatus(
+        key="diseases-pests",
+        label="Diseases and Pests",
+        milestone=3,
+        state="planned",
+        detail="Schema is migrated; populated from approved extractions only.",
+    ),
+    ModuleStatus(
+        key="livestock",
+        label="Livestock",
+        milestone=3,
+        state="planned",
+        detail="Schema is migrated. Veterinary content requires expert review.",
+    ),
+    ModuleStatus(
+        key="fisheries",
+        label="Fisheries",
+        milestone=3,
+        state="planned",
+        detail="Schema is migrated; populated from approved extractions only.",
+    ),
+    ModuleStatus(
+        key="forestry",
+        label="Forestry",
+        milestone=3,
+        state="planned",
+        detail="Schema is migrated; populated from approved extractions only.",
+    ),
+    ModuleStatus(
+        key="medicinal-plants",
+        label="Medicinal Plants",
+        milestone=3,
+        state="planned",
+        detail="Traditional and evidence-backed uses are stored separately.",
+    ),
+    ModuleStatus(
+        key="research",
+        label="Research",
+        milestone=3,
+        state="planned",
+        detail="Research findings are kept separate from extension recommendations.",
+    ),
+    ModuleStatus(
+        key="duplicates",
+        label="Duplicate Detection",
+        milestone=4,
+        state="in_progress",
+        detail="URL canonicalisation and SHA-256 hashing are implemented and tested.",
+    ),
+    ModuleStatus(
+        key="conflicts",
+        label="Conflicts",
+        milestone=4,
+        state="planned",
+        detail="Conflicting recommendations are never auto-merged.",
+    ),
+    ModuleStatus(
+        key="review-queue",
+        label="Review Queue",
+        milestone=4,
+        state="planned",
+        detail="Human review is mandatory before any publication.",
+    ),
+    ModuleStatus(
+        key="languages",
+        label="Language Management",
+        milestone=4,
+        state="planned",
+        detail="Translation provenance tables are migrated and ready.",
+    ),
+    ModuleStatus(
+        key="packages",
+        label="Knowledge Packages",
+        milestone=5,
+        state="planned",
+        detail="SQLite/FTS5 export and signed manifests arrive in Milestone 5.",
+    ),
+    ModuleStatus(
+        key="publishing",
+        label="Publishing",
+        milestone=5,
+        state="planned",
+        detail="No automatic publication of unreviewed agricultural knowledge.",
+    ),
+    ModuleStatus(
+        key="ai-configuration",
+        label="AI Configuration",
+        milestone=4,
+        state="in_progress",
+        detail="Model registry is migrated; provider keys are read from the server environment.",
+    ),
+    ModuleStatus(
+        key="settings",
+        label="System Settings",
+        milestone=1,
+        state="available",
+        detail="Environment-derived runtime configuration, secrets excluded.",
+    ),
+    ModuleStatus(
+        key="audit-logs",
+        label="Audit Logs",
+        milestone=1,
+        state="available",
+        detail="Append-only trail of every administrative action.",
+    ),
+)
+
+
+def _count(db: Session, model) -> int:
+    return db.scalar(select(func.count()).select_from(model)) or 0
+
+
+@router.get("/overview", response_model=OverviewResponse)
+def get_overview(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_any_user),
+) -> OverviewResponse:
+    sources_by_permission = {
+        row[0].value if hasattr(row[0], "value") else str(row[0]): row[1]
+        for row in db.execute(
+            select(KnowledgeSource.permission_status, func.count())
+            .group_by(KnowledgeSource.permission_status)
+        ).all()
+    }
+    jobs_by_status = {
+        row[0].value if hasattr(row[0], "value") else str(row[0]): row[1]
+        for row in db.execute(
+            select(IngestionJob.status, func.count()).group_by(IngestionJob.status)
+        ).all()
+    }
+
+    external_urls = db.scalar(
+        select(func.count()).select_from(SourcePage).where(SourcePage.is_external.is_(True))
+    ) or 0
+    total_urls = _count(db, SourcePage)
+
+    approved_claims = db.scalar(
+        select(func.count())
+        .select_from(KnowledgeClaim)
+        .where(
+            KnowledgeClaim.verification_status.in_(
+                [VerificationStatus.HUMAN_REVIEWED, VerificationStatus.EXPERT_VERIFIED]
+            )
+        )
+    ) or 0
+    pending_reviews = db.scalar(
+        select(func.count())
+        .select_from(ReviewQueueItem)
+        .where(ReviewQueueItem.state == ReviewState.PENDING)
+    ) or 0
+    open_conflicts = db.scalar(
+        select(func.count())
+        .select_from(ConflictRecord)
+        .where(ConflictRecord.resolved_at.is_(None))
+    ) or 0
+    published_versions = db.scalar(
+        select(func.count())
+        .select_from(PackageVersion)
+        .where(PackageVersion.status == PackageStatus.PUBLISHED)
+    ) or 0
+
+    counts = OverviewCounts(
+        sources=_count(db, KnowledgeSource),
+        sources_by_permission=sources_by_permission,
+        discovered_urls=total_urls,
+        internal_urls=total_urls - external_urls,
+        external_urls=external_urls,
+        documents=_count(db, SourceDocument),
+        jobs=_count(db, IngestionJob),
+        jobs_by_status=jobs_by_status,
+        species=_count(db, Species),
+        crops=_count(db, Crop),
+        diseases=_count(db, Disease),
+        pests=_count(db, Pest),
+        knowledge_records=_count(db, KnowledgeRecord),
+        knowledge_claims=_count(db, KnowledgeClaim),
+        approved_claims=approved_claims,
+        review_queue_pending=pending_reviews,
+        duplicate_candidates=_count(db, DuplicateCandidate),
+        conflicts_open=open_conflicts,
+        packages=_count(db, KnowledgePackage),
+        published_versions=published_versions,
+        audit_events=_count(db, AuditLog),
+    )
+
+    return OverviewResponse(
+        counts=counts,
+        modules=list(MODULES),
+        environment=settings.environment,
+        database_dialect=engine.dialect.name,
+        # Content extraction and publishing are gated features; the dashboard
+        # reads their real state rather than assuming they are on.
+        content_extraction_enabled=False,
+        publishing_enabled=False,
+        generated_at=datetime.now(UTC),
+    )
+
+
+@router.get("/audit-logs", response_model=AuditListResponse)
+def list_audit_logs(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_any_user),
+    action: str | None = Query(default=None, max_length=120),
+    entity_type: str | None = Query(default=None, max_length=60),
+    limit: int = Query(default=50, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+) -> AuditListResponse:
+    conditions = []
+    if action:
+        conditions.append(AuditLog.action == action)
+    if entity_type:
+        conditions.append(AuditLog.entity_type == entity_type)
+
+    total = db.scalar(select(func.count()).select_from(AuditLog).where(*conditions)) or 0
+    rows = db.scalars(
+        select(AuditLog)
+        .where(*conditions)
+        .order_by(AuditLog.created_at.desc())
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    return AuditListResponse(
+        items=[AuditLogRead.model_validate(r) for r in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/settings", response_model=dict)
+def get_runtime_settings(_: User = Depends(require_any_user)) -> dict:
+    """Non-secret runtime configuration for the System Settings screen.
+
+    API keys, database credentials and signing keys are never returned; only
+    whether they are configured.
+    """
+    return {
+        "app_name": settings.app_name,
+        "environment": settings.environment,
+        "database_dialect": engine.dialect.name,
+        "api_prefix": settings.api_v1_prefix,
+        "collector": {
+            "user_agent": settings.collector_user_agent,
+            "request_timeout_seconds": settings.collector_request_timeout_seconds,
+            "default_delay_seconds": settings.collector_delay_seconds,
+            "max_redirects": settings.collector_max_redirects,
+            "max_response_bytes": settings.collector_max_response_bytes,
+            "max_discovery_urls": settings.collector_max_discovery_urls,
+            "private_networks_allowed": settings.collector_allow_private_networks,
+        },
+        "jobs": {
+            "run_inline": settings.jobs_run_inline,
+            "redis_configured": bool(settings.redis_url),
+        },
+        "storage": {
+            "backend": settings.storage_backend,
+            "s3_configured": bool(settings.s3_bucket and settings.s3_endpoint_url),
+        },
+        "ai_providers": {
+            "claude_key_configured": bool(settings.anthropic_api_key),
+            "gemini_key_configured": bool(settings.google_api_key),
+            "default_provider": settings.default_ai_provider,
+        },
+        "publishing": {
+            "signing_key_configured": bool(settings.package_signing_private_key_path),
+        },
+    }

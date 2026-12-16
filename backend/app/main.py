@@ -1,0 +1,176 @@
+"""GrowGuide Foundry API application."""
+from __future__ import annotations
+
+import logging
+import time
+from collections import defaultdict, deque
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request, status
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from app.api.v1 import auth as auth_router
+from app.api.v1 import ingestion as ingestion_router
+from app.api.v1 import overview as overview_router
+from app.api.v1 import packages as packages_router
+from app.api.v1 import sources as sources_router
+from app.collectors.permissions import PermissionDeniedError
+from app.collectors.safety import DomainNotAllowedError, SSRFError
+from app.core.config import settings
+from app.database.session import engine
+
+logging.basicConfig(level=getattr(logging, settings.log_level.upper(), logging.INFO))
+logger = logging.getLogger("foundry")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    logger.info(
+        "GrowGuide Foundry starting (env=%s, db=%s)", settings.environment, engine.dialect.name
+    )
+    if settings.is_production and settings.secret_key == "dev-insecure-change-me":
+        raise RuntimeError(
+            "SECRET_KEY must be set to a strong value in production."
+        )
+    yield
+    engine.dispose()
+
+
+app = FastAPI(
+    title="GrowGuide Foundry API",
+    version="0.2.0",
+    description=(
+        "Agricultural knowledge acquisition, verification and distribution "
+        "platform. Milestones 1-2: source registry, permission gate and "
+        "discovery-only website auditing."
+    ),
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
+)
+
+
+# --- Rate limiting --------------------------------------------------------
+# A small in-process fixed-window limiter. Sufficient for a single-node
+# deployment; a Redis-backed limiter is the documented production path.
+_RATE_LIMITS: dict[str, tuple[int, int]] = {
+    # path prefix -> (max requests, window seconds)
+    "/api/v1/auth/login": (10, 60),
+    "/api/v1": (300, 60),
+}
+_hits: dict[tuple[str, str], deque[float]] = defaultdict(deque)
+
+
+def _limit_for(path: str) -> tuple[str, int, int] | None:
+    for prefix, (limit, window) in _RATE_LIMITS.items():
+        if path.startswith(prefix):
+            return prefix, limit, window
+    return None
+
+
+@app.middleware("http")
+async def rate_limit_and_headers(request: Request, call_next):
+    rule = _limit_for(request.url.path)
+    if rule is not None and request.method != "OPTIONS":
+        prefix, limit, window = rule
+        client_ip = (
+            request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+            or (request.client.host if request.client else "unknown")
+        )
+        bucket = _hits[(prefix, client_ip)]
+        now = time.monotonic()
+        while bucket and now - bucket[0] > window:
+            bucket.popleft()
+        if len(bucket) >= limit:
+            return JSONResponse(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                content={
+                    "detail": f"Rate limit exceeded: {limit} requests per {window}s.",
+                },
+                headers={"Retry-After": str(window)},
+            )
+        bucket.append(now)
+
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault(
+        "Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"
+    )
+    if settings.is_production:
+        response.headers.setdefault(
+            "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+        )
+    return response
+
+
+# --- Error handling -------------------------------------------------------
+
+
+@app.exception_handler(PermissionDeniedError)
+async def permission_denied_handler(request: Request, exc: PermissionDeniedError):
+    return JSONResponse(
+        status_code=status.HTTP_403_FORBIDDEN,
+        content={
+            "detail": str(exc),
+            "capability": exc.capability.value,
+            "permission_status": exc.status.value,
+            "guidance": (
+                "Record the required permission with its legal basis on the "
+                "source before retrying."
+            ),
+        },
+    )
+
+
+@app.exception_handler(DomainNotAllowedError)
+async def domain_handler(request: Request, exc: DomainNotAllowedError):
+    return JSONResponse(status_code=status.HTTP_403_FORBIDDEN, content={"detail": str(exc)})
+
+
+@app.exception_handler(SSRFError)
+async def ssrf_handler(request: Request, exc: SSRFError):
+    logger.warning("Blocked unsafe outbound request: %s", exc)
+    return JSONResponse(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        content={"detail": f"Request blocked by network safety policy: {exc}"},
+    )
+
+
+# --- Routes ---------------------------------------------------------------
+
+prefix = settings.api_v1_prefix
+app.include_router(auth_router.router, prefix=prefix)
+app.include_router(sources_router.router, prefix=prefix)
+app.include_router(ingestion_router.router, prefix=prefix)
+app.include_router(overview_router.router, prefix=prefix)
+app.include_router(packages_router.router, prefix=prefix)
+
+
+@app.get("/health", tags=["system"])
+def health() -> dict:
+    return {
+        "status": "ok",
+        "service": "growguide-foundry",
+        "version": app.version,
+        "environment": settings.environment,
+        "database_dialect": engine.dialect.name,
+    }
+
+
+@app.get("/", tags=["system"])
+def root() -> dict:
+    return {
+        "service": "GrowGuide Foundry",
+        "docs": "/docs",
+        "health": "/health",
+        "api": prefix,
+    }

@@ -1,0 +1,8 @@
+# Milestone 3 content-extraction stack. Installed separately because these are
+# large native wheels that are not needed for discovery-only operation.
+PyMuPDF==1.25.1
+pandas==2.2.3
+pytesseract==0.3.13
+Pillow==11.0.0
+# docling is optional and pulls a large torch-based stack; enable deliberately.
+# docling==2.14.0

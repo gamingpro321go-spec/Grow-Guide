@@ -1,0 +1,141 @@
+"""All ORM models.
+
+Importing this package registers every table on ``Base.metadata``, which is
+what Alembic autogenerate and the test fixtures rely on.
+"""
+from app.database.base import Base
+from app.database.models.agronomy import (
+    Crop,
+    CropVariety,
+    CultivationPractice,
+    Nutrient,
+    NutrientDeficiency,
+    SoilType,
+)
+from app.database.models.animal import (
+    FeedRecord,
+    FisheriesSpecies,
+    LivestockBreed,
+    LivestockSpecies,
+)
+from app.database.models.domains import ForestryRecord, MedicinalPlant, ResearchStudy
+from app.database.models.enums import (
+    CollectionScope,
+    DuplicateMethod,
+    EvidenceClass,
+    JobStatus,
+    JobType,
+    KnowledgeCategory,
+    PackageStatus,
+    PageDiscoveryStatus,
+    PermissionStatus,
+    ReviewState,
+    RiskLevel,
+    TranslationStatus,
+    UserRole,
+    VerificationStatus,
+)
+from app.database.models.knowledge import (
+    KnowledgeClaim,
+    KnowledgeRecord,
+    RegionalRecommendation,
+    Translation,
+)
+from app.database.models.plant_health import (
+    Disease,
+    ManagementPractice,
+    Pathogen,
+    Pest,
+    Symptom,
+)
+from app.database.models.publishing import (
+    AuditLog,
+    KnowledgePackage,
+    ModelRegistry,
+    PackageVersion,
+)
+from app.database.models.review import ConflictRecord, DuplicateCandidate, ReviewQueueItem
+from app.database.models.sources import (
+    ImageAsset,
+    IngestionJob,
+    KnowledgeSource,
+    SourceDocument,
+    SourcePage,
+    SourcePermission,
+)
+from app.database.models.taxonomy import (
+    Species,
+    SpeciesName,
+    TaxonomicRelationship,
+    TaxonomicSynonym,
+)
+from app.database.models.user import User
+
+__all__ = [
+    "Base",
+    # sources
+    "KnowledgeSource",
+    "SourcePermission",
+    "IngestionJob",
+    "SourcePage",
+    "SourceDocument",
+    "ImageAsset",
+    # taxonomy
+    "Species",
+    "SpeciesName",
+    "TaxonomicSynonym",
+    "TaxonomicRelationship",
+    # agronomy
+    "Crop",
+    "CropVariety",
+    "CultivationPractice",
+    "SoilType",
+    "Nutrient",
+    "NutrientDeficiency",
+    # plant health
+    "Pathogen",
+    "Disease",
+    "Pest",
+    "Symptom",
+    "ManagementPractice",
+    # animal
+    "LivestockSpecies",
+    "LivestockBreed",
+    "FeedRecord",
+    "FisheriesSpecies",
+    # other domains
+    "ForestryRecord",
+    "MedicinalPlant",
+    "ResearchStudy",
+    # knowledge
+    "KnowledgeRecord",
+    "KnowledgeClaim",
+    "RegionalRecommendation",
+    "Translation",
+    # review
+    "DuplicateCandidate",
+    "ConflictRecord",
+    "ReviewQueueItem",
+    # publishing
+    "KnowledgePackage",
+    "PackageVersion",
+    "ModelRegistry",
+    "AuditLog",
+    # users
+    "User",
+    # enums
+    "CollectionScope",
+    "DuplicateMethod",
+    "EvidenceClass",
+    "JobStatus",
+    "JobType",
+    "KnowledgeCategory",
+    "PackageStatus",
+    "PageDiscoveryStatus",
+    "PermissionStatus",
+    "ReviewState",
+    "RiskLevel",
+    "TranslationStatus",
+    "UserRole",
+    "VerificationStatus",
+]

@@ -1,0 +1,17 @@
+line-length = 100
+target-version = "py311"   # the code is 3.11+ compatible; the image runs 3.12
+extend-exclude = [".venv", "migrations/versions"]
+
+[lint]
+select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "RUF"]
+ignore = [
+    "B008",    # FastAPI's Depends() in argument defaults is the documented pattern
+    "RUF012",  # mutable class attributes are normal in SQLAlchemy declarative models
+    "RUF022",  # __all__ is grouped by domain with comments, which beats alphabetical
+]
+
+[lint.isort]
+known-first-party = ["app", "connectors", "tests"]
+
+[lint.per-file-ignores]
+"tests/**" = ["E501"]
