@@ -5,12 +5,27 @@ import { EmptyState, ErrorState, LoadingState } from '../components/States.jsx'
 
 const PAGE_SIZE = 50
 
+// An actor is always one of these three. A non-user row has no email on
+// purpose: no human identity is invented for automated work.
+const ACTOR_TONES = {
+  user: 'bg-foundry-50 text-foundry-700 ring-1 ring-foundry-200',
+  cli: 'bg-sky-50 text-sky-700 ring-1 ring-sky-200',
+  system: 'bg-neutral-100 text-neutral-600',
+}
+
 export default function AuditLogs() {
   const [action, setAction] = useState('')
+  const [actorType, setActorType] = useState('')
   const [offset, setOffset] = useState(0)
   const { data, error, loading, reload } = useApi(
-    () => api.auditLogs({ limit: PAGE_SIZE, offset, ...(action && { action }) }),
-    [action, offset],
+    () =>
+      api.auditLogs({
+        limit: PAGE_SIZE,
+        offset,
+        ...(action && { action }),
+        ...(actorType && { actor_type: actorType }),
+      }),
+    [action, actorType, offset],
   )
 
   return (
@@ -19,23 +34,46 @@ export default function AuditLogs() {
         <div>
           <h1 className="text-lg font-semibold tracking-tight text-neutral-900">Audit Logs</h1>
           <p className="mt-1 text-sm text-neutral-500">
-            Append-only record of every administrative action. Rows are never modified or deleted.
+            Append-only record of every administrative action. Rows are never modified or
+            deleted. Every entry names the kind of actor that performed it: a signed-in user, a
+            CLI operator, or an automated system component.
           </p>
         </div>
-        <div>
-          <label className="label" htmlFor="action">
-            Action
-          </label>
-          <input
-            id="action"
-            className="input font-mono"
-            placeholder="e.g. source.permission_recorded"
-            value={action}
-            onChange={(e) => {
-              setAction(e.target.value)
-              setOffset(0)
-            }}
-          />
+        <div className="flex flex-wrap items-end gap-3">
+          <div>
+            <label className="label" htmlFor="actor-type">
+              Actor
+            </label>
+            <select
+              id="actor-type"
+              className="input"
+              value={actorType}
+              onChange={(e) => {
+                setActorType(e.target.value)
+                setOffset(0)
+              }}
+            >
+              <option value="">All actors</option>
+              <option value="user">Signed-in user</option>
+              <option value="cli">CLI operator</option>
+              <option value="system">Automated system</option>
+            </select>
+          </div>
+          <div>
+            <label className="label" htmlFor="action">
+              Action
+            </label>
+            <input
+              id="action"
+              className="input font-mono"
+              placeholder="e.g. source.permission_recorded"
+              value={action}
+              onChange={(e) => {
+                setAction(e.target.value)
+                setOffset(0)
+              }}
+            />
+          </div>
         </div>
       </header>
 
@@ -46,7 +84,9 @@ export default function AuditLogs() {
           <ErrorState error={error} onRetry={reload} />
         ) : data.items.length === 0 ? (
           <EmptyState
-            title={action ? 'No events match this action' : 'No audit events recorded'}
+            title={
+              action || actorType ? 'No events match this filter' : 'No audit events recorded'
+            }
             description="Events appear as soon as an administrator registers a source or records a permission."
           />
         ) : (
@@ -70,7 +110,18 @@ export default function AuditLogs() {
                         {formatDateTime(entry.created_at)}
                       </td>
                       <td className="td font-mono text-xs">{entry.action}</td>
-                      <td className="td text-xs">{entry.actor_email || 'anonymous'}</td>
+                      <td className="td text-xs">
+                        <div className="flex flex-col gap-1">
+                          <span>{entry.actor_display || entry.actor_type}</span>
+                          <span
+                            className={`chip w-fit ${
+                              ACTOR_TONES[entry.actor_type] || ACTOR_TONES.system
+                            }`}
+                          >
+                            {entry.actor_type}
+                          </span>
+                        </div>
+                      </td>
                       <td className="td text-xs">{entry.entity_type || '--'}</td>
                       <td className="td max-w-md text-xs">{entry.summary || '--'}</td>
                       <td className="td">

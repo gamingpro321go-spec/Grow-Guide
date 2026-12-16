@@ -9,7 +9,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     database_echo: bool = False
 
     # --- Security --------------------------------------------------------
-    secret_key: str = Field(default="dev-insecure-change-me", min_length=8)
+    secret_key: SecretStr = Field(default=SecretStr("dev-insecure-change-me"))
     access_token_expire_minutes: int = 60 * 8
     jwt_algorithm: str = "HS256"
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
@@ -65,13 +65,27 @@ class Settings(BaseSettings):
     jobs_run_inline: bool = True
 
     # --- Storage ---------------------------------------------------------
-    storage_backend: Literal["local", "s3"] = "local"
+    # 'local' keeps development and the test suite working with no cloud
+    # account; 'supabase' uses the project's four private buckets.
+    storage_backend: Literal["local", "s3", "supabase"] = "local"
     storage_local_root: Path = REPO_ROOT / "storage"
     s3_endpoint_url: str | None = None
     s3_bucket: str | None = None
-    s3_access_key_id: str | None = None
-    s3_secret_access_key: str | None = None
+    s3_access_key_id: SecretStr | None = None
+    s3_secret_access_key: SecretStr | None = None
     s3_region: str = "auto"
+
+    # --- Supabase --------------------------------------------------------
+    # Project URL, e.g. https://<project-ref>.supabase.co
+    supabase_url: str | None = None
+    # Service-role ("secret") key. SecretStr so it cannot be printed, logged
+    # or serialised by accident -- str(SecretStr) renders as '**********'.
+    # Server-side only: never sent to the dashboard or an Android build.
+    supabase_secret_key: SecretStr | None = None
+    supabase_storage_timeout_seconds: float = 30.0
+    # Signed download URLs are deliberately short-lived. A private bucket is
+    # served by minting a per-object token, never by making the bucket public.
+    supabase_signed_url_expiry_seconds: int = Field(default=300, ge=10, le=3600)
 
     # --- AI providers (Milestone 4) --------------------------------------
     anthropic_api_key: str | None = None
@@ -88,6 +102,11 @@ class Settings(BaseSettings):
         if isinstance(v, str):
             return [o.strip() for o in v.split(",") if o.strip()]
         return v
+
+    @property
+    def jwt_secret(self) -> str:
+        """The signing key as a plain string, for the JWT library only."""
+        return self.secret_key.get_secret_value()
 
     @property
     def is_sqlite(self) -> bool:

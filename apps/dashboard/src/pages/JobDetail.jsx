@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { api } from '../lib/api.js'
 import { useAuth } from '../lib/auth.jsx'
 import { formatDateTime, formatNumber, humanise, useApi } from '../lib/useApi.js'
+import JobUrlTable from '../components/JobUrlTable.jsx'
 import { ErrorState, LoadingState, StatusBadge } from '../components/States.jsx'
 
 function Stat({ label, value }) {
@@ -298,6 +299,8 @@ export default function JobDetail() {
               )}
             </div>
           </section>
+
+          <JobUrlTable jobId={job.id} jobReference={job.reference} />
 
           <section className="card">
             <div className="border-b border-neutral-200 px-5 py-3">

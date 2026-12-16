@@ -250,6 +250,8 @@ class JobDetail(JobRead):
 
 
 class PageRead(ORMModel):
+    """The canonical record of a discovered URL, with its latest metadata."""
+
     id: uuid.UUID
     url: str
     canonical_url: str
@@ -263,6 +265,7 @@ class PageRead(ORMModel):
     section: str | None = None
     section_label: str | None = None
     inferred_category: str | None = None
+    section_rule_version: str | None = None
     http_status: int | None = None
     content_type: str | None = None
     content_length: int | None = None
@@ -272,6 +275,13 @@ class PageRead(ORMModel):
     detected_language: str | None = None
     error_message: str | None = None
     created_at: datetime
+    # Discovery history. ``job_id`` is the job that FIRST found this URL and is
+    # never reassigned; ``last_job_id`` is the most recent job that saw it.
+    job_id: uuid.UUID | None = None
+    last_job_id: uuid.UUID | None = None
+    first_seen_at: datetime | None = None
+    last_seen_at: datetime | None = None
+    observation_count: int = 0
 
 
 class PageListResponse(BaseModel):
@@ -279,6 +289,57 @@ class PageListResponse(BaseModel):
     total: int
     limit: int
     offset: int
+
+
+class PageObservationRead(ORMModel):
+    """What ONE job saw at ONE URL. Immutable once written."""
+
+    id: uuid.UUID
+    job_id: uuid.UUID
+    page_id: uuid.UUID
+    canonical_url: str
+    url: str
+    observed_at: datetime
+    path_depth: int
+    discovery_depth: int
+    status: PageDiscoveryStatus
+    is_external: bool
+    robots_allowed: bool | None = None
+    discovered_via: str | None = None
+    referrer_url: str | None = None
+    section: str | None = None
+    section_label: str | None = None
+    inferred_category: str | None = None
+    section_rule_version: str | None = None
+    http_status: int | None = None
+    content_type: str | None = None
+    content_length: int | None = None
+    last_modified: str | None = None
+    sitemap_lastmod: str | None = None
+    title: str | None = None
+    detected_language: str | None = None
+    error_message: str | None = None
+    # Job reference (GG-INGEST-...), resolved for display.
+    job_reference: str | None = None
+
+
+class PageObservationListResponse(BaseModel):
+    items: list[PageObservationRead]
+    total: int
+    limit: int
+    offset: int
+
+
+class PageHistoryResponse(BaseModel):
+    """Every recorded observation of one canonical URL, oldest first."""
+
+    page: PageRead
+    observations: list[PageObservationRead]
+    total: int
+    note: str = (
+        "Each row is one discovery job's own observation of this URL. Rows are "
+        "never overwritten by a later audit."
+    )
 
 
 class SectionSummary(BaseModel):
@@ -374,6 +435,13 @@ class AuditLogRead(ORMModel):
     id: uuid.UUID
     created_at: datetime
     actor_email: str | None = None
+    # "user" | "cli" | "system". A non-user row keeps actor_email NULL on
+    # purpose: no identity is invented for automated work.
+    actor_type: str = "system"
+    actor_label: str | None = None
+    # Resolved for display: the email for a human, otherwise the component or
+    # command that acted.
+    actor_display: str | None = None
     action: str
     entity_type: str | None = None
     entity_id: uuid.UUID | None = None

@@ -22,6 +22,7 @@ from app.collectors.http_client import FetchResult, SafeHttpClient
 from app.collectors.permissions import PermissionDecision, permission_gaps
 from app.collectors.robots import RobotsFile, default_sitemap_candidates, parse_robots
 from app.collectors.safety import RequestPolicy
+from app.collectors.sections import SECTION_RULE_VERSION, rule_table
 from app.collectors.sitemap import parse_sitemap
 from app.collectors.urls import (
     InvalidUrlError,
@@ -70,6 +71,9 @@ class DiscoveredUrl:
     section: str | None = None
     section_label: str | None = None
     inferred_category: str | None = None
+    # Version of the rule table that produced the section above, so an old
+    # classification can always be explained by the rules that made it.
+    section_rule_version: str = SECTION_RULE_VERSION
     http_status: int | None = None
     content_type: str | None = None
     content_length: int | None = None
@@ -124,6 +128,9 @@ class DiscoveryResult:
             "started_at": self.started_at,
             "finished_at": self.finished_at,
             "content_retained": self.content_retained,
+            # Classification provenance. Sections in this report are only
+            # comparable with another report built by the same rule version.
+            "section_rule_version": SECTION_RULE_VERSION,
             "robots": self.robots,
             "sitemaps": self.sitemaps,
             "summary": {
@@ -138,6 +145,7 @@ class DiscoveryResult:
                 "errors": len(self.errors),
             },
             "sections": self.sections,
+            "section_rules": rule_table(),
             "external_domains": self.external_domains,
             "policy_documents": self.policy_documents,
             "permission_gaps": self.permission_gaps,
@@ -358,6 +366,7 @@ def run_discovery(
                 section=section,
                 section_label=label,
                 inferred_category=category,
+                section_rule_version=SECTION_RULE_VERSION,
                 sitemap_lastmod=lastmod,
             )
 

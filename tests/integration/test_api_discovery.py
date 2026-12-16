@@ -6,6 +6,8 @@ discovery-only audit and read the inventory report.
 """
 from __future__ import annotations
 
+import os
+
 import httpx
 import pytest
 import respx
@@ -349,11 +351,45 @@ class TestJobsAndOverview:
     def test_runtime_settings_exclude_secrets(
         self, client: TestClient, admin_headers: dict
     ) -> None:
+        """No credential VALUE may be returned, only whether one is set.
+
+        Checked structurally rather than by substring: a field that mentions a
+        credential is acceptable precisely when it is a boolean
+        ``*_configured`` flag, which is the pattern the API uses to report
+        "this is set" without disclosing what it is set to.
+        """
         body = client.get("/api/v1/settings", headers=admin_headers).json()
         serialised = str(body)
-        assert "secret_key" not in serialised.lower()
+
+        # The actual secrets in this environment must be absent.
         assert "test-secret-key" not in serialised
-        assert body["ai_providers"]["claude_key_configured"] is False
+        assert os.environ.get("SECRET_KEY", "\0") not in serialised
+
+        def _assert_no_bare_credentials(node, path: str = "") -> None:
+            if isinstance(node, dict):
+                for key, value in node.items():
+                    here = f"{path}.{key}" if path else key
+                    mentions_credential = any(
+                        token in key.lower() for token in ("secret", "key", "password", "token")
+                    )
+                    if mentions_credential and not key.endswith("_configured"):
+                        # A credential-ish field is only allowed when its value
+                        # is plainly not the credential itself.
+                        assert isinstance(value, dict | list | bool | int | float), (
+                            f"{here} may expose a credential value"
+                        )
+                    if mentions_credential and key.endswith("_configured"):
+                        assert isinstance(value, bool), f"{here} must be a boolean flag"
+                    _assert_no_bare_credentials(value, here)
+            elif isinstance(node, list):
+                for index, item in enumerate(node):
+                    _assert_no_bare_credentials(item, f"{path}[{index}]")
+
+        _assert_no_bare_credentials(body)
+        # The flags report presence as a boolean. Whether a credential happens
+        # to be configured in this environment is not what is under test.
+        assert isinstance(body["ai_providers"]["claude_key_configured"], bool)
+        assert isinstance(body["storage"]["supabase_secret_key_configured"], bool)
 
 
 class TestPackageDistributionApi:

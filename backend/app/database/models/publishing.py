@@ -115,7 +115,27 @@ class ModelRegistry(Base, UUIDPrimaryKeyMixin, TimestampMixin):
 
 
 class AuditLog(Base, UUIDPrimaryKeyMixin):
-    """Append-only audit trail. Rows are never updated or deleted."""
+    """Append-only audit trail. Rows are never updated or deleted.
+
+    The append-only property is enforced in code by
+    :func:`app.services.audit.enforce_append_only`, which refuses any UPDATE or
+    DELETE against this table at flush time.
+
+    Actor attribution
+    -----------------
+    ``actor_type`` says WHAT kind of principal acted, and is never blank:
+
+    * ``user``   -- a human. ``actor_id``/``actor_email`` identify them.
+    * ``cli``    -- an operator running ``python -m app.cli`` without naming a
+      user account. ``actor_label`` records the command.
+    * ``system`` -- automated work with no human trigger (a scheduler, a
+      background worker). ``actor_label`` records the component.
+
+    No user identity is ever invented for ``cli`` or ``system`` actions: those
+    rows carry a NULL ``actor_id`` on purpose, and the distinction between
+    "nobody was signed in" and "we do not know" is explicit rather than
+    rendered as "anonymous".
+    """
 
     __tablename__ = "audit_logs"
 
@@ -126,6 +146,11 @@ class AuditLog(Base, UUIDPrimaryKeyMixin):
         GUID(), ForeignKey("users.id", ondelete="SET NULL"), index=True
     )
     actor_email: Mapped[str | None] = mapped_column(String(320))
+    actor_type: Mapped[str] = mapped_column(
+        String(20), default="system", nullable=False, index=True
+    )
+    # Component or command name for non-user actors, e.g. "cli:discover".
+    actor_label: Mapped[str | None] = mapped_column(String(120))
     action: Mapped[str] = mapped_column(String(120), nullable=False, index=True)
     entity_type: Mapped[str | None] = mapped_column(String(60), index=True)
     entity_id: Mapped[uuid.UUID | None] = mapped_column(GUID(), index=True)

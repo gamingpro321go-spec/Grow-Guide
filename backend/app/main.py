@@ -15,6 +15,7 @@ from app.api.v1 import ingestion as ingestion_router
 from app.api.v1 import overview as overview_router
 from app.api.v1 import packages as packages_router
 from app.api.v1 import sources as sources_router
+from app.api.v1 import storage as storage_router
 from app.collectors.permissions import PermissionDeniedError
 from app.collectors.safety import DomainNotAllowedError, SSRFError
 from app.core.config import settings
@@ -29,7 +30,7 @@ async def lifespan(app: FastAPI):
     logger.info(
         "GrowGuide Foundry starting (env=%s, db=%s)", settings.environment, engine.dialect.name
     )
-    if settings.is_production and settings.secret_key == "dev-insecure-change-me":
+    if settings.is_production and settings.jwt_secret == "dev-insecure-change-me":
         raise RuntimeError(
             "SECRET_KEY must be set to a strong value in production."
         )
@@ -153,6 +154,7 @@ app.include_router(sources_router.router, prefix=prefix)
 app.include_router(ingestion_router.router, prefix=prefix)
 app.include_router(overview_router.router, prefix=prefix)
 app.include_router(packages_router.router, prefix=prefix)
+app.include_router(storage_router.router, prefix=prefix)
 
 
 @app.get("/health", tags=["system"])
@@ -164,6 +166,36 @@ def health() -> dict:
         "environment": settings.environment,
         "database_dialect": engine.dialect.name,
     }
+
+
+@app.get("/health/ready", tags=["system"])
+def readiness() -> JSONResponse:
+    """Readiness probe for a load balancer or container orchestrator.
+
+    Deliberately terse: it reports whether the database and storage are
+    usable, and nothing about hosts, buckets or credentials. The detailed,
+    diagnosable version is the authenticated /api/v1/health/detailed.
+    """
+    from app.database.session import SessionLocal
+    from app.services.health import database_health, storage_health
+
+    db = SessionLocal()
+    try:
+        database = database_health(db)
+    finally:
+        db.close()
+    storage = storage_health()
+    ready = database.ok and storage.ok
+    return JSONResponse(
+        status_code=(
+            status.HTTP_200_OK if ready else status.HTTP_503_SERVICE_UNAVAILABLE
+        ),
+        content={
+            "status": "ready" if ready else "not_ready",
+            "database": "ok" if database.ok else "unavailable",
+            "storage": "ok" if storage.ok else "unavailable",
+        },
+    )
 
 
 @app.get("/", tags=["system"])

@@ -39,6 +39,8 @@ from app.database.models import (
     VerificationStatus,
 )
 from app.database.session import engine, get_db
+from app.services import audit
+from app.storage import Bucket
 
 router = APIRouter(tags=["overview"])
 
@@ -316,6 +318,9 @@ def list_audit_logs(
     _: User = Depends(require_any_user),
     action: str | None = Query(default=None, max_length=120),
     entity_type: str | None = Query(default=None, max_length=60),
+    actor_type: str | None = Query(
+        default=None, description="Filter by actor kind: user, cli or system."
+    ),
     limit: int = Query(default=50, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
 ) -> AuditListResponse:
@@ -324,6 +329,8 @@ def list_audit_logs(
         conditions.append(AuditLog.action == action)
     if entity_type:
         conditions.append(AuditLog.entity_type == entity_type)
+    if actor_type:
+        conditions.append(AuditLog.actor_type == actor_type)
 
     total = db.scalar(select(func.count()).select_from(AuditLog).where(*conditions)) or 0
     rows = db.scalars(
@@ -333,12 +340,14 @@ def list_audit_logs(
         .limit(limit)
         .offset(offset)
     ).all()
-    return AuditListResponse(
-        items=[AuditLogRead.model_validate(r) for r in rows],
-        total=total,
-        limit=limit,
-        offset=offset,
-    )
+
+    items = []
+    for row in rows:
+        item = AuditLogRead.model_validate(row)
+        # Resolved server-side so every client renders the actor the same way.
+        item.actor_display = audit.actor_display(row)
+        items.append(item)
+    return AuditListResponse(items=items, total=total, limit=limit, offset=offset)
 
 
 @router.get("/settings", response_model=dict)
@@ -369,6 +378,12 @@ def get_runtime_settings(_: User = Depends(require_any_user)) -> dict:
         "storage": {
             "backend": settings.storage_backend,
             "s3_configured": bool(settings.s3_bucket and settings.s3_endpoint_url),
+            # Whether the Supabase credentials are present, never their values.
+            "supabase_url_configured": bool(settings.supabase_url),
+            "supabase_secret_key_configured": bool(settings.supabase_secret_key),
+            "signed_url_expiry_seconds": settings.supabase_signed_url_expiry_seconds,
+            "buckets": [bucket.value for bucket in Bucket],
+            "all_buckets_private": True,
         },
         "ai_providers": {
             "claude_key_configured": bool(settings.anthropic_api_key),

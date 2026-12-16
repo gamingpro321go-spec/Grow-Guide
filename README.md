@@ -73,6 +73,32 @@ Open <http://localhost:5173> and sign in. API docs: <http://localhost:8000/docs>
 
 > On macOS/Linux use `PYTHONPATH="backend:."` (colon separator).
 
+Verify database and storage connectivity at any time:
+
+```bash
+PYTHONPATH="backend;." .venv/Scripts/python -m app.cli check-cloud
+```
+
+### Option A2 — local backend against Supabase cloud (ap-south-1)
+
+The same checkout talks to the Supabase project by changing two variables.
+Nothing in the application code changes.
+
+```bash
+# In .env:
+#   DATABASE_URL=postgresql+psycopg://postgres.<ref>:<password>@aws-0-ap-south-1.pooler.supabase.com:5432/postgres
+#   STORAGE_BACKEND=supabase
+#   SUPABASE_URL=https://<ref>.supabase.co
+#   SUPABASE_SECRET_KEY=<service-role key>
+
+PYTHONPATH="backend;." .venv/Scripts/python -m app.cli check-cloud   # verify first
+PYTHONPATH="backend;." .venv/Scripts/python -m alembic upgrade head  # then migrate
+```
+
+Use the **Session Pooler on port 5432**, not the transaction pooler on 6543.
+See [docs/supabase.md](docs/supabase.md) for the full integration, including
+why Supabase Auth and RLS are deliberately not used.
+
 ### Option B — Docker Compose (PostgreSQL + Redis + Celery)
 
 ```bash
@@ -236,7 +262,8 @@ per-module implementation state, and screens for unbuilt areas show their real
 |---|---|
 | Content extraction from TNAU | A human must read the portal's disclaimer/terms (the audit located them) and record a legal basis. The integration is built; the permission is not granted. |
 | AI structuring | `ANTHROPIC_API_KEY` / `GOOGLE_API_KEY` in the server environment. |
-| S3 / Cloudflare R2 storage | `S3_*` variables plus `pip install -r requirements-storage.txt`. |
+| Supabase cloud (database + storage) | `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SECRET_KEY` and `STORAGE_BACKEND=supabase`. The adapter, bucket policies, health checks and tests are built; the credentials are supplied per deployment. |
+| S3 / Cloudflare R2 storage | `S3_*` variables plus `pip install -r requirements-storage.txt`. Unused; Supabase Storage is the configured backend. |
 | Package signing | A signing keypair at `PACKAGE_SIGNING_*_KEY_PATH`. |
 | OCR | Tesseract with `tam` and `eng` packs (already in the backend image). |
 
@@ -253,6 +280,7 @@ interface and reports whether it is configured via `GET /api/v1/settings`.
 - [docs/android-integration.md](docs/android-integration.md) — package distribution contract
 - [docs/decisions.md](docs/decisions.md) — technical decisions and why
 - [docs/operations.md](docs/operations.md) — running, migrating, troubleshooting
+- [docs/supabase.md](docs/supabase.md) — Supabase database and storage integration
 
 ---
 
@@ -264,4 +292,10 @@ interface and reports whether it is configured via `GET /api/v1/settings`.
 - Sitemap XML is parsed with entity resolution and network access disabled.
 - No API key, database credential or signing key is readable by the dashboard
   bundle or shippable in an APK; the Android app never touches PostgreSQL.
+- All four Supabase storage buckets are private. Uploads and downloads are
+  backend-only: a client gets either a short-lived signed URL for one object or
+  bytes streamed through the authenticated API, never a storage credential. A
+  bucket found public fails the health check.
+- Every write of source-derived material re-evaluates the source permission
+  ledger first, so object storage cannot become a side door around the gate.
 - Authentication, paywalls and anti-bot protections are never bypassed.

@@ -14,6 +14,7 @@ import Overview from './pages/Overview.jsx'
 import Packages from './pages/Packages.jsx'
 import SourceDetail from './pages/SourceDetail.jsx'
 import SystemSettings from './pages/SystemSettings.jsx'
+import UrlHistory from './pages/UrlHistory.jsx'
 import WebsiteCollector from './pages/WebsiteCollector.jsx'
 
 function RequireAuth({ children }) {
@@ -223,6 +224,7 @@ export default function App() {
         <Route path="/collector" element={<WebsiteCollector />} />
         <Route path="/jobs" element={<IngestionJobs />} />
         <Route path="/jobs/:jobId" element={<JobDetail />} />
+        <Route path="/urls/:pageId" element={<UrlHistory />} />
         <Route path="/packages" element={<Packages />} />
         <Route path="/settings" element={<SystemSettings />} />
         <Route path="/audit-logs" element={<AuditLogs />} />

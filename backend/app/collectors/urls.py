@@ -10,6 +10,17 @@ import re
 from dataclasses import dataclass
 from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
+# Section classification lives in app.collectors.sections, which owns the
+# versioned rule table and the determinism contract. It is re-exported here
+# because every existing call site imports it from this module.
+from app.collectors.sections import (
+    FALLBACK_CATEGORY,
+    SECTION_RULE_VERSION,
+    SECTION_RULES,
+    classify_path,
+    classify_section,
+)
+
 # Query parameters that never change the identity of a document.
 TRACKING_PARAMS = frozenset(
     {
@@ -199,59 +210,19 @@ def in_scope(
     return True
 
 
-# Section slug -> human label and inferred knowledge category. Used to
-# classify discovered URLs on institutional agricultural portals.
-SECTION_RULES: tuple[tuple[str, str, str], ...] = (
-    ("horticulture", "Horticulture", "horticulture"),
-    ("agriculture", "Agriculture", "agriculture"),
-    ("agricultural_engineering", "Agricultural Engineering", "machinery"),
-    ("agriengineering", "Agricultural Engineering", "machinery"),
-    ("seed_certification", "Seed Certification", "agriculture"),
-    ("seeds", "Seeds", "agriculture"),
-    ("soil", "Soil Science", "soil_science"),
-    ("soils", "Soil Science", "soil_science"),
-    ("manures", "Manures and Fertilisers", "plant_nutrition"),
-    ("fertilizer", "Fertilisers", "plant_nutrition"),
-    ("nutrient", "Plant Nutrition", "plant_nutrition"),
-    ("crop_protection", "Crop Protection", "plant_health"),
-    ("cropprotection", "Crop Protection", "plant_health"),
-    ("pests", "Pests", "plant_health"),
-    ("diseases", "Diseases", "plant_health"),
-    ("animal_husbandry", "Animal Husbandry", "livestock"),
-    ("animalhusbandry", "Animal Husbandry", "livestock"),
-    ("livestock", "Livestock", "livestock"),
-    ("veterinary", "Veterinary", "veterinary"),
-    ("fishery", "Fisheries", "fisheries"),
-    ("fisheries", "Fisheries", "fisheries"),
-    ("forestry", "Forestry", "forestry"),
-    ("agroforestry", "Agroforestry", "forestry"),
-    ("medicinal", "Medicinal Plants", "medicinal_plants"),
-    ("organic_farming", "Organic Farming", "organic_farming"),
-    ("org_farm", "Organic Farming", "organic_farming"),
-    ("expert_system", "Expert Systems", "agriculture"),
-    ("research", "Research", "research"),
-    ("ta", "Tamil Content", "agriculture"),
-    ("tamil", "Tamil Content", "agriculture"),
-)
-
-
-def classify_section(url: NormalisedUrl) -> tuple[str | None, str | None, str | None]:
-    """Classify a URL into (section slug, label, inferred category).
-
-    Classification is based on the URL path only. It is a navigational aid
-    for reviewers, never a factual assertion about the page content.
-    """
-    segments = [s.lower() for s in url.path.split("/") if s]
-    for segment in segments:
-        stem = segment.rsplit(".", 1)[0] if "." in segment else segment
-        for key, label, category in SECTION_RULES:
-            if stem == key or stem.startswith((key + "_", key + "-")):
-                return key, label, category
-            # A bare substring match is only safe for long keys. Short ones
-            # produce false positives -- "contact" contains "ta", which would
-            # otherwise be classified as the Tamil section.
-            if len(key) >= 6 and key in stem:
-                return key, label, category
-    if segments:
-        return segments[0].rsplit(".", 1)[0], segments[0].rsplit(".", 1)[0].title(), None
-    return None, "Site Root", None
+__all__ = [
+    "ALLOWED_SCHEMES",
+    "FALLBACK_CATEGORY",
+    "INDEX_FILENAMES",
+    "InvalidUrlError",
+    "NormalisedUrl",
+    "SECTION_RULES",
+    "SECTION_RULE_VERSION",
+    "TRACKING_PARAMS",
+    "classify_path",
+    "classify_section",
+    "in_scope",
+    "is_same_site",
+    "normalise_url",
+    "registrable_domain",
+]

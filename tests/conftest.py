@@ -62,6 +62,38 @@ def _reset_rate_limiter() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _isolated_storage(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    """Point object storage at a throwaway directory for every test.
+
+    Without this the local storage backend would write into the developer's
+    real ``storage/`` tree. The backend is cached process-wide, so the cache is
+    cleared on the way in and out.
+
+    Real Supabase credentials in a developer's ``.env`` must not change how the
+    suite behaves, so they are cleared for the duration of each test. Tests that
+    need the Supabase backend set it up explicitly and mock the transport.
+    """
+    from app.core.config import settings as app_settings
+    from app.storage import reset_storage_cache
+
+    saved = {
+        "storage_local_root": app_settings.storage_local_root,
+        "storage_backend": app_settings.storage_backend,
+        "supabase_url": app_settings.supabase_url,
+        "supabase_secret_key": app_settings.supabase_secret_key,
+    }
+    app_settings.storage_local_root = tmp_path_factory.mktemp("object-storage")
+    app_settings.storage_backend = "local"
+    app_settings.supabase_url = None
+    app_settings.supabase_secret_key = None
+    reset_storage_cache()
+    yield
+    for name, value in saved.items():
+        setattr(app_settings, name, value)
+    reset_storage_cache()
+
+
+@pytest.fixture(autouse=True)
 def _clean_tables() -> Iterator[None]:
     """Truncate between tests so each one starts from a known state."""
     yield

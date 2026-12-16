@@ -145,7 +145,7 @@ def create_source(
     audit.record(
         db,
         action="source.registered",
-        actor=current_user,
+        actor=audit.user_actor(current_user),
         entity_type="knowledge_source",
         entity_id=source.id,
         summary=f"Registered {source.name} ({source.domain})",
@@ -190,7 +190,7 @@ def update_source(
     audit.record(
         db,
         action="source.updated",
-        actor=current_user,
+        actor=audit.user_actor(current_user),
         entity_type="knowledge_source",
         entity_id=source.id,
         summary=f"Updated {source.name}",
@@ -274,7 +274,7 @@ def create_permission(
     audit.record(
         db,
         action="source.permission_recorded",
-        actor=current_user,
+        actor=audit.user_actor(current_user),
         entity_type="source_permission",
         entity_id=grant.id,
         summary=(
@@ -340,4 +340,34 @@ def permission_model_reference(_: User = Depends(require_any_user)) -> dict:
         "example": evaluate(
             PermissionStatus.DISCOVERY_ALLOWED, Capability.EXTRACT_CONTENT
         ).reason,
+    }
+
+
+@router.get("/section-rules/reference", response_model=dict)
+def section_rule_reference(_: User = Depends(require_any_user)) -> dict:
+    """The active URL section-classification rule table and its version.
+
+    Served from the single source of truth in app.collectors.sections so the
+    dashboard can explain why a URL landed in a given section, and so a stored
+    classification can be compared against the rules that produced it.
+    """
+    from app.collectors.sections import (
+        FALLBACK_CATEGORY,
+        SECTION_RULE_VERSION,
+        rule_table,
+    )
+
+    return {
+        "version": SECTION_RULE_VERSION,
+        "fallback_category": FALLBACK_CATEGORY,
+        "rules": rule_table(),
+        "matching": [
+            "Classification uses the URL path only; it never reads page content.",
+            "A rule matches a whole path segment or a whole token of one, never "
+            "a bare substring.",
+            "The winner is the lowest (segment index, rule priority, rule index), "
+            "so the result never depends on crawl or iteration order.",
+            "Unmatched paths fall back to the first path segment with category "
+            f"{FALLBACK_CATEGORY!r}.",
+        ],
     }

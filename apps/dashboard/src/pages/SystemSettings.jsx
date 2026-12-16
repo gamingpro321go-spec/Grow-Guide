@@ -1,5 +1,6 @@
 import { api } from '../lib/api.js'
 import { formatBytes, humanise, useApi } from '../lib/useApi.js'
+import InfrastructureHealth from '../components/InfrastructureHealth.jsx'
 import { ErrorState, LoadingState } from '../components/States.jsx'
 
 function Row({ label, value }) {
@@ -53,6 +54,8 @@ export default function SystemSettings() {
         </p>
       </header>
 
+      <InfrastructureHealth />
+
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel title="Application">
           <Row label="Name" value={data.app_name} />
@@ -79,8 +82,22 @@ export default function SystemSettings() {
           <Row label="Redis URL configured" value={data.jobs.redis_configured} />
         </Panel>
 
-        <Panel title="Storage">
+        <Panel
+          title="Storage"
+          description="Every bucket is private. Clients receive short-lived signed URLs or streamed bytes, never a storage credential."
+        >
           <Row label="Backend" value={data.storage.backend} />
+          <Row label="Supabase URL configured" value={data.storage.supabase_url_configured} />
+          <Row
+            label="Supabase secret key configured"
+            value={data.storage.supabase_secret_key_configured}
+          />
+          <Row
+            label="Signed URL lifetime"
+            value={`${data.storage.signed_url_expiry_seconds}s`}
+          />
+          <Row label="Buckets" value={(data.storage.buckets || []).join(', ')} />
+          <Row label="All buckets private" value={data.storage.all_buckets_private} />
           <Row label="S3 / R2 configured" value={data.storage.s3_configured} />
         </Panel>
 

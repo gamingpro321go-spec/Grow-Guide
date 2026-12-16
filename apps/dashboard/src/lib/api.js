@@ -99,5 +99,17 @@ export const api = {
     request(`/sources/${sourceId}/pages?${new URLSearchParams(params)}`),
   inventory: (sourceId) => request(`/sources/${sourceId}/inventory`),
 
+  // Per-job discovery history. jobPages returns what THAT job observed;
+  // pageObservations returns every audit's observation of one URL.
+  jobPages: (jobId, params = {}) =>
+    request(`/jobs/${jobId}/pages?${new URLSearchParams(params)}`),
+  pageObservations: (pageId) => request(`/pages/${pageId}/observations`),
+  sectionRules: () => request('/sources/section-rules/reference'),
+
+  // Infrastructure health. These return configuration STATE, never secrets.
+  detailedHealth: () => request('/health/detailed'),
+  configCheck: () => request('/config/check'),
+  storageBuckets: () => request('/storage/buckets'),
+
   packages: () => request('/packages'),
 }

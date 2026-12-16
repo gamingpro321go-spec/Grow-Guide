@@ -1,8 +1,45 @@
-# Milestone 3 content-extraction stack. Installed separately because these are
-# large native wheels that are not needed for discovery-only operation.
-PyMuPDF==1.25.1
-pandas==2.2.3
-pytesseract==0.3.13
+# Milestone 3 content-extraction stack.
+#
+# Installed separately from requirements.txt: discovery-only operation needs
+# none of these, and keeping them optional means a deployment that only audits
+# URLs stays small.
+#
+#   pip install -r requirements-extraction.txt
+
+# --- PDF -------------------------------------------------------------------
+# pypdf reads the document catalogue: metadata, page count, image XObjects.
+pypdf==5.1.0
+# pdfminer.six supplies layout-aware extraction (per-line font size and
+# position), which is what makes PDF heading and table detection possible.
+pdfminer.six==20240706
+
+# --- Office formats --------------------------------------------------------
+python-docx==1.1.2
+openpyxl==3.1.5
+
+# --- Encoding and images ---------------------------------------------------
+charset-normalizer==3.5.3
 Pillow==11.0.0
-# docling is optional and pulls a large torch-based stack; enable deliberately.
-# docling==2.14.0
+
+# --- OCR (OPTIONAL, NOT ACTIVE) --------------------------------------------
+# The OCR interface in app/extractors/ocr.py ships with NullOcrEngine, which
+# reports OCR as unavailable rather than returning empty or fabricated text.
+# To enable real OCR you need BOTH of the following, and neither is installed
+# in the current environment:
+#
+#   1. this Python binding:
+#        pip install pytesseract==0.3.13
+#   2. the native Tesseract binary on PATH, with the English and Tamil packs:
+#        Windows : https://github.com/UB-Mannheim/tesseract/wiki
+#        Debian  : apt install tesseract-ocr tesseract-ocr-eng tesseract-ocr-tam
+#
+# Then register the engine at startup:
+#        from app.extractors import register_ocr_engine
+#        from app.extractors.ocr import TesseractOcrEngine
+#        register_ocr_engine(TesseractOcrEngine(languages=("eng", "tam")))
+#
+# Scanned PDFs additionally need a rasteriser (PyMuPDF, or pdf2image with
+# poppler). Without one, TesseractOcrEngine reports PDF OCR as unavailable
+# rather than silently skipping those pages.
+# pytesseract==0.3.13
+# PyMuPDF==1.25.1

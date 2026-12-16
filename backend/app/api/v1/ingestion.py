@@ -13,7 +13,10 @@ from app.api.schemas import (
     InventoryReport,
     JobDetail,
     JobRead,
+    PageHistoryResponse,
     PageListResponse,
+    PageObservationListResponse,
+    PageObservationRead,
     PageRead,
     SectionSummary,
     SourceRead,
@@ -28,11 +31,16 @@ from app.database.models import (
     KnowledgeSource,
     PageDiscoveryStatus,
     SourcePage,
+    SourcePageObservation,
     User,
 )
 from app.database.session import SessionLocal, get_db
 from app.services import audit
-from app.services.discovery_jobs import create_discovery_job, execute_discovery_job
+from app.services.discovery_jobs import (
+    create_discovery_job,
+    execute_discovery_job,
+    observation_history,
+)
 
 router = APIRouter(tags=["ingestion"])
 
@@ -44,19 +52,27 @@ def _load_source(db: Session, source_id: uuid.UUID) -> KnowledgeSource:
     return source
 
 
-def _run_job_in_background(job_id: uuid.UUID) -> None:
+def _run_job_in_background(job_id: uuid.UUID, requested_by_id: uuid.UUID | None) -> None:
     """Execute a job in its own session.
 
     FastAPI background tasks are used when Redis/Celery is not configured;
     app.workers.tasks exposes the same entry point as a Celery task for
     production deployments.
+
+    ``requested_by_id`` is carried across the session boundary so the audit
+    rows name the human who asked for the crawl. The request's own ORM objects
+    belong to a session that has already closed, so the user is re-loaded here
+    rather than passed by reference. If that account has since been removed the
+    run is attributed to the worker instead of to nobody.
     """
     db = SessionLocal()
     try:
         job = db.get(IngestionJob, job_id)
         if job is None:
             return
-        execute_discovery_job(db, job)
+        requester = db.get(User, requested_by_id) if requested_by_id else None
+        actor = audit.user_actor(requester) if requester else None
+        execute_discovery_job(db, job, actor=actor)
         db.commit()
     except Exception:
         db.rollback()
@@ -99,7 +115,7 @@ def start_discovery(
     audit.record(
         db,
         action="discovery.requested",
-        actor=current_user,
+        actor=audit.user_actor(current_user),
         entity_type="ingestion_job",
         entity_id=job.id,
         summary=f"Discovery audit {job.reference} requested for {source.name}",
@@ -123,7 +139,7 @@ def start_discovery(
         # without Redis. The crawl is rate-limited, so it is run as a
         # background task rather than blocking the request.
         db.commit()
-        background.add_task(_run_job_in_background, job.id)
+        background.add_task(_run_job_in_background, job.id, current_user.id)
         db.refresh(job)
 
     detail = JobDetail.model_validate(job)
@@ -170,6 +186,7 @@ def get_job(
 @router.post("/jobs/{job_id}/run", response_model=JobDetail)
 def run_job(
     job_id: uuid.UUID,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(require_admin),
 ) -> JobDetail:
@@ -196,7 +213,22 @@ def run_job(
                 "extraction arrives in Milestone 3."
             ),
         )
-    execute_discovery_job(db, job, actor=current_user)
+    # A re-run is a fresh request for the same job, and is recorded as one so
+    # the trail shows every time a human asked for the crawl to happen.
+    ip, user_agent = client_fingerprint(request)
+    audit.record(
+        db,
+        action="discovery.requested",
+        actor=audit.user_actor(current_user),
+        entity_type="ingestion_job",
+        entity_id=job.id,
+        summary=f"Discovery audit {job.reference} re-run requested",
+        payload={"rerun": True, "previous_status": job.status.value},
+        ip_address=ip,
+        user_agent=user_agent,
+    )
+
+    execute_discovery_job(db, job, actor=audit.user_actor(current_user))
     source = db.get(KnowledgeSource, job.source_id)
     detail = JobDetail.model_validate(job)
     detail.source_name = source.name if source else None
@@ -212,9 +244,22 @@ def list_pages(
     section: str | None = Query(default=None, max_length=200),
     is_external: bool | None = Query(default=None),
     search: str | None = Query(default=None, max_length=300),
+    observed_by_job: uuid.UUID | None = Query(
+        default=None,
+        description="Only URLs observed by this discovery job (any job that saw it).",
+    ),
+    first_found_by_job: uuid.UUID | None = Query(
+        default=None,
+        description="Only URLs this job was the first to discover.",
+    ),
     limit: int = Query(default=50, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
 ) -> PageListResponse:
+    """List the canonical discovered URLs for a source.
+
+    ``observed_by_job`` and ``first_found_by_job`` are distinct on purpose: a
+    URL can be observed by many audits but is first discovered exactly once.
+    """
     _load_source(db, source_id)
     conditions = [SourcePage.source_id == source_id]
     if page_status is not None:
@@ -223,6 +268,16 @@ def list_pages(
         conditions.append(SourcePage.section == section)
     if is_external is not None:
         conditions.append(SourcePage.is_external.is_(is_external))
+    if first_found_by_job is not None:
+        conditions.append(SourcePage.job_id == first_found_by_job)
+    if observed_by_job is not None:
+        conditions.append(
+            SourcePage.id.in_(
+                select(SourcePageObservation.page_id).where(
+                    SourcePageObservation.job_id == observed_by_job
+                )
+            )
+        )
     if search:
         pattern = f"%{search.strip().lower()}%"
         conditions.append(
@@ -243,6 +298,97 @@ def list_pages(
         total=total,
         limit=limit,
         offset=offset,
+    )
+
+
+def _observation_read(
+    observation: SourcePageObservation, reference: str | None
+) -> PageObservationRead:
+    read = PageObservationRead.model_validate(observation)
+    read.job_reference = reference
+    return read
+
+
+@router.get("/jobs/{job_id}/pages", response_model=PageObservationListResponse)
+def list_job_observations(
+    job_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_any_user),
+    page_status: PageDiscoveryStatus | None = Query(default=None, alias="status"),
+    section: str | None = Query(default=None, max_length=200),
+    search: str | None = Query(default=None, max_length=300),
+    limit: int = Query(default=50, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+) -> PageObservationListResponse:
+    """The URLs THIS job observed, with the metadata it recorded at the time.
+
+    These rows belong to this job permanently. A later audit of the same site
+    writes its own rows and never edits these.
+    """
+    job = db.get(IngestionJob, job_id)
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
+
+    conditions = [SourcePageObservation.job_id == job_id]
+    if page_status is not None:
+        conditions.append(SourcePageObservation.status == page_status)
+    if section:
+        conditions.append(SourcePageObservation.section == section)
+    if search:
+        pattern = f"%{search.strip().lower()}%"
+        conditions.append(
+            func.lower(SourcePageObservation.canonical_url).like(pattern)
+            | func.lower(func.coalesce(SourcePageObservation.title, "")).like(pattern)
+        )
+
+    total = (
+        db.scalar(
+            select(func.count()).select_from(SourcePageObservation).where(*conditions)
+        )
+        or 0
+    )
+    rows = db.scalars(
+        select(SourcePageObservation)
+        .where(*conditions)
+        .order_by(
+            SourcePageObservation.is_external, SourcePageObservation.canonical_url
+        )
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    return PageObservationListResponse(
+        items=[_observation_read(row, job.reference) for row in rows],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/pages/{page_id}/observations", response_model=PageHistoryResponse)
+def page_observation_history(
+    page_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_any_user),
+) -> PageHistoryResponse:
+    """Every audit's observation of one URL, oldest first."""
+    page = db.get(SourcePage, page_id)
+    if page is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="URL not found")
+
+    rows = observation_history(db, page_id=page_id)
+    references = dict(
+        db.execute(
+            select(IngestionJob.id, IngestionJob.reference).where(
+                IngestionJob.id.in_([row.job_id for row in rows] or [None])
+            )
+        ).all()
+    )
+    return PageHistoryResponse(
+        page=PageRead.model_validate(page),
+        observations=[
+            _observation_read(row, references.get(row.job_id)) for row in rows
+        ],
+        total=len(rows),
     )
 
 

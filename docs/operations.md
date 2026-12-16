@@ -6,6 +6,8 @@
 # PYTHONPATH="backend;."  on Windows,  "backend:."  on macOS/Linux
 python -m app.cli init-db
 python -m app.cli create-admin --email you@example.org --password '...' --role admin
+python -m app.cli list-users
+python -m app.cli reset-password --email you@example.org --password '...'
 python -m app.cli register-tnau
 python -m app.cli record-permission <slug> --status discovery_allowed --basis "..."
 python -m app.cli discover <slug> --reference GG-INGEST-TNAU-001 --depth 1 --max-urls 30
@@ -14,6 +16,37 @@ python -m app.cli jobs
 
 Roles for `create-admin`: `admin`, `reviewer`, `subject_matter_reviewer`,
 `viewer`.
+
+### Locked out of the dashboard
+
+`create-admin` refuses to touch an account that already exists, so re-running
+it will NOT change a forgotten password -- it exits 1 with "User already
+exists". Use `reset-password` instead:
+
+```bash
+python -m app.cli list-users                       # confirm the exact address
+python -m app.cli reset-password     --email admin@growguide.local --password 'New-Password-2026!'
+```
+
+It updates only `hashed_password`; the role, name, active flag, qualification,
+id, creation time and last-login timestamp are preserved, so the account keeps
+its existing audit history. The password is hashed with the project's existing
+bcrypt helper and is never stored, printed or written to the audit trail. Add
+`--actor-email` to attribute the change to a named operator.
+
+Two gotchas behind most "Invalid password" reports:
+
+- **Shell quoting.** A password containing `!` is history-expanded by bash,
+  and `$` is expanded by both bash and PowerShell. Use single quotes in bash
+  and single quotes in PowerShell, or the account is created with a password
+  you did not type.
+- **Wrong database.** `check-cloud` prints which database the CLI is pointed
+  at. An account created against local SQLite does not exist in Supabase.
+
+Resetting a password does **not** revoke tokens already issued. There is no
+revocation list, so an existing session stays valid until it expires
+(`ACCESS_TOKEN_EXPIRE_MINUTES`, default 8 hours). Deactivate the account if a
+session must be cut off immediately.
 
 ## Migrations
 

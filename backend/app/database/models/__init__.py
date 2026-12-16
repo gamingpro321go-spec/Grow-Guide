@@ -61,6 +61,7 @@ from app.database.models.sources import (
     KnowledgeSource,
     SourceDocument,
     SourcePage,
+    SourcePageObservation,
     SourcePermission,
 )
 from app.database.models.taxonomy import (
@@ -78,6 +79,7 @@ __all__ = [
     "SourcePermission",
     "IngestionJob",
     "SourcePage",
+    "SourcePageObservation",
     "SourceDocument",
     "ImageAsset",
     # taxonomy

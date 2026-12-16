@@ -5,7 +5,7 @@ import re
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.collectors.discovery import DiscoveryResult, run_discovery
@@ -19,6 +19,7 @@ from app.database.models import (
     KnowledgeSource,
     PageDiscoveryStatus,
     SourcePage,
+    SourcePageObservation,
     User,
 )
 from app.services import audit
@@ -96,9 +97,17 @@ def execute_discovery_job(
     job: IngestionJob,
     *,
     policy: RequestPolicy | None = None,
-    actor: User | None = None,
+    actor: audit.Actor | User | None = None,
 ) -> IngestionJob:
-    """Run a discovery job and persist its URL metadata inventory."""
+    """Run a discovery job and persist its URL metadata inventory.
+
+    Args:
+        actor: Who asked for this run. When omitted the audit rows are
+            attributed to ``system:discovery-worker`` rather than to nobody --
+            inline background execution has no signed-in user, and that fact
+            is recorded instead of hidden.
+    """
+    worker = audit.system_actor("discovery-worker")
     source = db.get(KnowledgeSource, job.source_id)
     if source is None:
         job.status = JobStatus.FAILED
@@ -115,6 +124,7 @@ def execute_discovery_job(
             db,
             action="discovery.blocked",
             actor=actor,
+            actor_default=worker,
             entity_type="ingestion_job",
             entity_id=job.id,
             summary=f"Discovery blocked for {source.name}: {decision.reason}",
@@ -149,6 +159,7 @@ def execute_discovery_job(
             db,
             action="discovery.failed",
             actor=actor,
+            actor_default=worker,
             entity_type="ingestion_job",
             entity_id=job.id,
             summary=job.failure_reason,
@@ -163,6 +174,7 @@ def execute_discovery_job(
         db,
         action="discovery.completed",
         actor=actor,
+        actor_default=worker,
         entity_type="ingestion_job",
         entity_id=job.id,
         summary=(
@@ -182,16 +194,33 @@ def persist_discovery_result(
     source: KnowledgeSource,
     result: DiscoveryResult,
 ) -> None:
-    """Upsert discovered URL metadata and finalise the job counters."""
+    """Persist the URL inventory and finalise the job counters.
+
+    Two things are written per discovered URL:
+
+    * the CANONICAL ``source_pages`` row, which holds the URL's identity and
+      its latest known metadata. Its ``job_id`` records the job that first
+      discovered it and is never reassigned;
+    * one immutable ``source_page_observations`` row attributing THIS job's
+      findings to THIS job, so an earlier audit's record of the same URL stays
+      intact and separately queryable.
+    """
     existing: dict[str, SourcePage] = {
         page.canonical_url: page
         for page in db.scalars(
             select(SourcePage).where(SourcePage.source_id == source.id)
         )
     }
+    # Re-running the same job replaces only its own observations. Another
+    # job's rows are never touched.
+    db.execute(
+        delete(SourcePageObservation).where(SourcePageObservation.job_id == job.id)
+    )
 
+    observed_at = datetime.now(UTC)
     fetched = 0
     disallowed = 0
+    new_urls = 0
     for found in result.urls:
         page = existing.get(found.canonical_url)
         if page is None:
@@ -201,11 +230,20 @@ def persist_discovery_result(
                 url=found.url,
                 url_sha256=found.url_sha256,
                 domain=found.domain,
+                # Written once: the job that first found this URL.
+                job_id=job.id,
+                first_seen_at=observed_at,
+                observation_count=0,
             )
             db.add(page)
+            db.flush()  # assign page.id for the observation row below
             existing[found.canonical_url] = page
+            new_urls += 1
 
-        page.job_id = job.id
+        # Latest-known metadata on the canonical row. The previous values are
+        # not lost: they remain on the earlier job's observation row.
+        page.last_job_id = job.id
+        page.last_seen_at = observed_at
         page.path_depth = found.path_depth
         page.discovery_depth = found.discovery_depth
         page.status = PageDiscoveryStatus(found.status)
@@ -216,6 +254,7 @@ def persist_discovery_result(
         page.section = found.section
         page.section_label = found.section_label
         page.inferred_category = found.inferred_category
+        page.section_rule_version = found.section_rule_version
         page.http_status = found.http_status
         page.content_type = found.content_type
         page.content_length = found.content_length
@@ -228,12 +267,50 @@ def persist_discovery_result(
         page.error_message = found.error_message
         page.extra = found.extra
 
+        db.add(
+            SourcePageObservation(
+                source_id=source.id,
+                job_id=job.id,
+                page_id=page.id,
+                canonical_url=found.canonical_url,
+                url=found.url,
+                url_sha256=found.url_sha256,
+                observed_at=observed_at,
+                path_depth=found.path_depth,
+                discovery_depth=found.discovery_depth,
+                status=PageDiscoveryStatus(found.status),
+                is_external=found.is_external,
+                robots_allowed=found.robots_allowed,
+                discovered_via=found.discovered_via,
+                referrer_url=found.referrer_url,
+                section=found.section,
+                section_label=found.section_label,
+                inferred_category=found.inferred_category,
+                section_rule_version=found.section_rule_version,
+                http_status=found.http_status,
+                content_type=found.content_type,
+                content_length=found.content_length,
+                last_modified=found.last_modified,
+                etag=found.etag,
+                sitemap_lastmod=found.sitemap_lastmod,
+                title=found.title,
+                detected_language=found.detected_language,
+                redirect_chain=list(found.redirect_chain),
+                error_message=found.error_message,
+                extra=dict(found.extra),
+            )
+        )
+
         if found.http_status is not None:
             fetched += 1
         if found.status == "robots_disallowed":
             disallowed += 1
 
+    db.flush()
+    _refresh_observation_counts(db, source_id=source.id)
+
     report = result.to_report()
+    report["urls_new_to_this_job"] = new_urls
     job.report = report
     job.errors = report.get("errors", [])
     job.urls_discovered = len(result.urls)
@@ -244,6 +321,53 @@ def persist_discovery_result(
     job.status = JobStatus.COMPLETED
     job.finished_at = datetime.now(UTC)
     db.flush()
+
+
+def _refresh_observation_counts(db: Session, *, source_id: uuid.UUID) -> None:
+    """Recompute ``observation_count`` from the observation rows themselves.
+
+    Derived rather than incremented, so re-running a job (which replaces its
+    own observations) cannot drift the counter.
+    """
+    counts = dict(
+        db.execute(
+            select(SourcePageObservation.page_id, func.count())
+            .where(SourcePageObservation.source_id == source_id)
+            .group_by(SourcePageObservation.page_id)
+        ).all()
+    )
+    for page in db.scalars(select(SourcePage).where(SourcePage.source_id == source_id)):
+        page.observation_count = counts.get(page.id, 0)
+    db.flush()
+
+
+def observations_for_job(
+    db: Session, *, job_id: uuid.UUID
+) -> list[SourcePageObservation]:
+    """Every URL observation attributed to one job, in canonical URL order."""
+    return list(
+        db.scalars(
+            select(SourcePageObservation)
+            .where(SourcePageObservation.job_id == job_id)
+            .order_by(
+                SourcePageObservation.is_external,
+                SourcePageObservation.canonical_url,
+            )
+        )
+    )
+
+
+def observation_history(
+    db: Session, *, page_id: uuid.UUID
+) -> list[SourcePageObservation]:
+    """Every observation of one canonical URL, oldest first."""
+    return list(
+        db.scalars(
+            select(SourcePageObservation)
+            .where(SourcePageObservation.page_id == page_id)
+            .order_by(SourcePageObservation.observed_at)
+        )
+    )
 
 
 def job_with_source_name(db: Session, job_id: uuid.UUID) -> tuple[IngestionJob | None, str | None]:

@@ -58,7 +58,7 @@ def login(
     audit.record(
         db,
         action="auth.login",
-        actor=user,
+        actor=audit.user_actor(user),
         entity_type="user",
         entity_id=user.id,
         summary=f"{user.email} signed in",
@@ -121,7 +121,7 @@ def create_user(
     audit.record(
         db,
         action="user.created",
-        actor=current_user,
+        actor=audit.user_actor(current_user),
         entity_type="user",
         entity_id=user.id,
         summary=f"Created {user.email} with role {user.role.value}",
