@@ -31,9 +31,6 @@ services:
     # schema change ships with its code instead of needing a manual step --
     # `alembic upgrade head` is idempotent, so a restart with no new migration
     # is a no-op.
-    dockerCommand: >-
-      sh -c "python -m alembic upgrade head &&
-      python -m uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"
 
     envVars:
       # --- copied from your local .env (set these in the Render dashboard) ---
