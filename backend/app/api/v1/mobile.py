@@ -1,0 +1,635 @@
+"""The mobile API the GrowGuide Android application consumes.
+
+Separated from the administration API on purpose. The dashboard's endpoints
+assume an authenticated administrator and expose workflow state -- jobs,
+permissions, audit, revisions -- that a farmer's phone has no business seeing.
+These endpoints expose only published knowledge plus the provenance needed to
+judge it, and their shapes are a **contract**: the app ships independently, so a
+field cannot be renamed without breaking installed copies.
+
+Authentication
+--------------
+Read endpoints are unauthenticated by design. Published packages and the
+knowledge inside them contain only redistributable, human-approved material, and
+an APK must never carry an administrative credential. The Android app never
+connects to Supabase or PostgreSQL directly; every privileged operation stays
+behind the administration API.
+
+Versioning
+----------
+``GET /mobile/version`` reports the contract version and the package schema
+version this server builds. The app checks both before installing a package, so
+a server upgrade cannot hand an old build something it cannot read.
+"""
+from __future__ import annotations
+
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.database.models import (
+    Crop,
+    CropVariety,
+    CultivationPractice,
+    Disease,
+    DocumentStatus,
+    KnowledgePackage,
+    KnowledgeSource,
+    Nutrient,
+    NutrientDeficiency,
+    PackageStatus,
+    PackageVersion,
+    Pest,
+    SoilType,
+    SourceDocument,
+    Species,
+    SpeciesName,
+    TaxonomicSynonym,
+)
+from app.database.session import engine, get_db
+from app.knowledge.search import search_knowledge, search_statistics
+from app.packages.schema import MIN_APP_SCHEMA, PACKAGE_SCHEMA_VERSION
+
+router = APIRouter(prefix="/mobile", tags=["mobile"])
+
+#: The mobile contract version. Bumped only on a BREAKING change to a response
+#: shape; additive fields do not bump it, because an installed app ignores
+#: fields it does not know.
+MOBILE_API_VERSION = "1.0.0"
+
+#: Languages the platform stores content for. Served rather than hardcoded in
+#: the app, because a build ships for a year and this list will grow.
+SUPPORTED_LANGUAGES: tuple[dict[str, str], ...] = (
+    {"code": "en", "name": "English", "native_name": "English"},
+    {"code": "ta", "name": "Tamil", "native_name": "தமிழ்"},
+    {"code": "hi", "name": "Hindi", "native_name": "हिन्दी"},
+    {"code": "te", "name": "Telugu", "native_name": "తెలుగు"},
+    {"code": "kn", "name": "Kannada", "native_name": "ಕನ್ನಡ"},
+    {"code": "ml", "name": "Malayalam", "native_name": "മലയാളം"},
+    {"code": "mr", "name": "Marathi", "native_name": "मराठी"},
+    {"code": "bn", "name": "Bengali", "native_name": "বাংলা"},
+    {"code": "gu", "name": "Gujarati", "native_name": "ગુજરાતી"},
+    {"code": "pa", "name": "Punjabi", "native_name": "ਪੰਜਾਬੀ"},
+)
+
+#: Returned where a domain table is empty, so the app shows a reason rather
+#: than an unexplained blank screen.
+_EMPTY_NOTE = (
+    "No records yet. This table is populated from human-approved extractions, "
+    "so it stays empty until a permitted source has been processed and reviewed."
+)
+
+
+# --- health and version ----------------------------------------------------
+
+
+@router.get("/health")
+def mobile_health() -> dict:
+    """Connectivity check for the app's "Check the server" button.
+
+    Deliberately shallow: it answers "is there a Foundry here and can I reach
+    it", and reveals no host names, bucket names or credential state. The
+    authenticated /api/v1/health/detailed is for that.
+    """
+    return {
+        "status": "ok",
+        "service": "growguide-foundry",
+        "mobile_api_version": MOBILE_API_VERSION,
+    }
+
+
+@router.get("/version")
+def mobile_version(db: Session = Depends(get_db)) -> dict:
+    """What this server supports, so the app can refuse an incompatible pair."""
+    published = (
+        db.scalar(
+            select(func.count())
+            .select_from(PackageVersion)
+            .where(PackageVersion.status == PackageStatus.PUBLISHED)
+        )
+        or 0
+    )
+    return {
+        "mobile_api_version": MOBILE_API_VERSION,
+        "package_schema_version": PACKAGE_SCHEMA_VERSION,
+        "minimum_app_schema": MIN_APP_SCHEMA,
+        "server_version": "0.3.0",
+        "environment": settings.environment,
+        "database_dialect": engine.dialect.name,
+        "published_package_versions": published,
+        # Honest capability advertisement: the app greys out what the server
+        # cannot do instead of failing when a user taps it.
+        "capabilities": {
+            "offline_packages": True,
+            "online_search": True,
+            "species_lookup": True,
+            "image_identification": False,
+            "cloud_ai_assistance": bool(
+                settings.anthropic_api_key or settings.google_api_key
+            ),
+        },
+    }
+
+
+@router.get("/languages")
+def mobile_languages(db: Session = Depends(get_db)) -> dict:
+    """Languages offered, with the real count of names stored for each."""
+    counts = {
+        str(row[0]): row[1]
+        for row in db.execute(
+            select(SpeciesName.language_code, func.count()).group_by(
+                SpeciesName.language_code
+            )
+        ).all()
+    }
+    return {
+        "languages": [
+            {**entry, "vernacular_name_count": counts.get(entry["code"], 0)}
+            for entry in SUPPORTED_LANGUAGES
+        ],
+        "default": "en",
+        "note": (
+            "A language with no stored names is offered for the interface but "
+            "has no translated agricultural content yet."
+        ),
+    }
+
+
+# --- sync ------------------------------------------------------------------
+
+
+@router.get("/sync/status")
+def sync_status(
+    db: Session = Depends(get_db),
+    installed: str | None = Query(
+        default=None,
+        max_length=2000,
+        description="Comma-separated 'package_key:version' pairs the app holds.",
+    ),
+) -> dict:
+    """Tell the app what to download, update, or leave alone.
+
+    The app sends what it has and the server answers with the difference, so a
+    phone makes one request rather than one per package.
+    """
+    held: dict[str, str] = {}
+    for item in (installed or "").split(","):
+        if ":" in item:
+            key, _, version = item.partition(":")
+            held[key.strip()] = version.strip()
+
+    updates: list[dict] = []
+    available: list[dict] = []
+    known: set[str] = set()
+
+    for package in db.scalars(
+        select(KnowledgePackage).where(KnowledgePackage.is_active.is_(True))
+    ):
+        known.add(package.package_key)
+        current = db.scalar(
+            select(PackageVersion).where(
+                PackageVersion.package_id == package.id,
+                PackageVersion.is_current.is_(True),
+                PackageVersion.status == PackageStatus.PUBLISHED,
+            )
+        )
+        if current is None:
+            continue
+        entry = {
+            "package_key": package.package_key,
+            "display_name": package.display_name,
+            "version": current.version,
+            "schema_version": current.schema_version,
+            "byte_size": current.byte_size,
+            "checksum_sha256": current.checksum_sha256,
+            "record_count": current.record_count,
+            "language": package.language,
+            "region": package.region,
+            "download_url": f"/api/v1/packages/{package.package_key}/download",
+        }
+        if package.package_key in held:
+            if held[package.package_key] != current.version:
+                updates.append({**entry, "installed_version": held[package.package_key]})
+        else:
+            available.append(entry)
+
+    return {
+        "mobile_api_version": MOBILE_API_VERSION,
+        "package_schema_version": PACKAGE_SCHEMA_VERSION,
+        "updates": updates,
+        "available": available,
+        "up_to_date": sorted(
+            key
+            for key in held
+            if key in known and not any(u["package_key"] == key for u in updates)
+        ),
+        # A package the server has never heard of: the app should offer to
+        # remove it rather than keep showing an orphan.
+        "unknown_to_server": sorted(key for key in held if key not in known),
+    }
+
+
+# --- search ------------------------------------------------------------------
+
+
+@router.get("/search")
+def mobile_search(
+    q: str = Query(..., min_length=2, max_length=200),
+    db: Session = Depends(get_db),
+    language: str | None = Query(default=None, max_length=16),
+    category: str | None = Query(default=None, max_length=60),
+    region: str | None = Query(default=None, max_length=200),
+    kind: str | None = Query(
+        default=None, description="species | section | claim. Omit for all."
+    ),
+    verified_only: bool = Query(default=False),
+    limit: int = Query(default=20, ge=1, le=50),
+    offset: int = Query(default=0, ge=0),
+) -> dict:
+    """Online agricultural search.
+
+    The app prefers its installed offline package and uses this when the phone
+    has a connection and the answer is not held locally. Every result carries
+    its source and verification status.
+    """
+    if kind and kind not in ("species", "section", "claim"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="kind must be one of: species, section, claim",
+        )
+    response = search_knowledge(
+        db,
+        q,
+        limit=limit,
+        offset=offset,
+        language=language,
+        category=category,
+        region=region,
+        kinds=(kind,) if kind else ("species", "section", "claim"),
+        verified_only=verified_only,
+    )
+    return response.as_dict()
+
+
+@router.get("/search/status")
+def mobile_search_status(db: Session = Depends(get_db)) -> dict:
+    """What is searchable. Real counts, so an empty result is explainable."""
+    return search_statistics(db)
+
+
+# --- species -----------------------------------------------------------------
+
+
+@router.get("/species")
+def list_species(
+    db: Session = Depends(get_db),
+    q: str | None = Query(default=None, max_length=200),
+    family: str | None = Query(default=None, max_length=120),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> dict:
+    """Browse or filter the species catalogue."""
+    conditions = []
+    if family:
+        conditions.append(func.lower(Species.family) == family.lower())
+    if q:
+        like = f"%{q.lower()}%"
+        conditions.append(
+            func.lower(Species.scientific_name).like(like)
+            | Species.id.in_(
+                select(SpeciesName.species_id).where(
+                    func.lower(SpeciesName.name).like(like)
+                )
+            )
+        )
+
+    total = db.scalar(select(func.count()).select_from(Species).where(*conditions)) or 0
+    rows = db.scalars(
+        select(Species)
+        .where(*conditions)
+        .order_by(Species.scientific_name)
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    return {
+        "items": [_species_summary(db, species) for species in rows],
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "note": None if total else "The species catalogue has not been imported yet.",
+    }
+
+
+@router.get("/species/{species_id}")
+def species_detail(species_id: uuid.UUID, db: Session = Depends(get_db)) -> dict:
+    """One species with its hierarchy, names, synonyms and provenance."""
+    species = db.get(Species, species_id)
+    if species is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Species not found"
+        )
+
+    names = list(
+        db.scalars(select(SpeciesName).where(SpeciesName.species_id == species.id))
+    )
+    synonyms = list(
+        db.scalars(
+            select(TaxonomicSynonym).where(TaxonomicSynonym.species_id == species.id)
+        )
+    )
+    provenance = (species.extra or {}).get("import", {})
+    return {
+        "id": str(species.id),
+        "scientific_name": species.scientific_name,
+        "accepted_name": species.accepted_name,
+        "authorship": species.authorship,
+        "rank": species.rank,
+        "classification": {
+            "kingdom": species.kingdom,
+            "phylum": species.phylum,
+            "class": species.class_name,
+            "order": species.order_name,
+            "family": species.family,
+            "genus": species.genus,
+            "specific_epithet": species.specific_epithet,
+        },
+        "names": [
+            {
+                "language": n.language_code,
+                "name": n.name,
+                "transliteration": n.transliteration,
+                "preferred": n.is_preferred,
+                "region": n.region,
+            }
+            for n in names
+        ],
+        "synonyms": [
+            {"name": s.synonym_name, "authorship": s.authorship, "type": s.synonym_type}
+            for s in synonyms
+        ],
+        "domains": species.domains or [],
+        "external_ids": species.external_ids or {},
+        "verification_status": species.verification_status.value,
+        # Authoritative for nomenclature is NOT the same as human-verified.
+        "is_verified": species.verification_status.value
+        in ("human_reviewed", "expert_verified"),
+        "provenance": {
+            "authority": provenance.get("authority"),
+            "dataset": provenance.get("dataset_title"),
+            "dataset_version": provenance.get("dataset_version"),
+            "licence": provenance.get("licence"),
+            "attribution": provenance.get("attribution"),
+            "imported_at": provenance.get("imported_at"),
+        },
+    }
+
+
+def _species_summary(db: Session, species: Species) -> dict:
+    names = list(
+        db.scalars(
+            select(SpeciesName).where(SpeciesName.species_id == species.id).limit(8)
+        )
+    )
+    return {
+        "id": str(species.id),
+        "scientific_name": species.scientific_name,
+        "family": species.family,
+        "genus": species.genus,
+        "rank": species.rank,
+        "domains": species.domains or [],
+        "names": [{"language": n.language_code, "name": n.name} for n in names],
+        "verification_status": species.verification_status.value,
+    }
+
+
+# --- agronomic reference data ------------------------------------------------
+#
+# These read the real domain tables, which are populated from approved
+# extractions only. An empty response therefore means nothing has been approved
+# yet, and `note` says so rather than leaving the app to guess.
+
+
+@router.get("/crops")
+def list_crops(
+    db: Session = Depends(get_db),
+    q: str | None = Query(default=None, max_length=200),
+    crop_group: str | None = Query(default=None, max_length=100),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> dict:
+    conditions = []
+    if q:
+        conditions.append(func.lower(Crop.name).like(f"%{q.lower()}%"))
+    if crop_group:
+        conditions.append(func.lower(Crop.crop_group) == crop_group.lower())
+    total = db.scalar(select(func.count()).select_from(Crop).where(*conditions)) or 0
+    rows = db.scalars(
+        select(Crop).where(*conditions).order_by(Crop.name).limit(limit).offset(offset)
+    ).all()
+    return {
+        "items": [
+            {
+                "id": str(crop.id),
+                "name": crop.name,
+                "slug": crop.slug,
+                "crop_group": crop.crop_group,
+                "season": crop.season or [],
+                "description": crop.description,
+                "species_id": str(crop.species_id) if crop.species_id else None,
+            }
+            for crop in rows
+        ],
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "note": None if total else _EMPTY_NOTE,
+    }
+
+
+@router.get("/crops/{crop_id}")
+def crop_detail(crop_id: uuid.UUID, db: Session = Depends(get_db)) -> dict:
+    """One crop with its varieties and linked species."""
+    crop = db.get(Crop, crop_id)
+    if crop is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Crop not found")
+    species = db.get(Species, crop.species_id) if crop.species_id else None
+    varieties = list(
+        db.scalars(select(CropVariety).where(CropVariety.crop_id == crop.id))
+    )
+    practices = list(
+        db.scalars(select(CultivationPractice).where(CultivationPractice.crop_id == crop.id))
+    )
+    return {
+        "id": str(crop.id),
+        "name": crop.name,
+        "slug": crop.slug,
+        "crop_group": crop.crop_group,
+        "season": crop.season or [],
+        "description": crop.description,
+        "species": _species_summary(db, species) if species else None,
+        "varieties": [
+            {
+                "id": str(v.id),
+                "name": v.name,
+                "released_by": v.released_by,
+                "release_year": v.release_year,
+                "duration_days": [v.duration_days_min, v.duration_days_max],
+                # The original wording is kept alongside the parsed number so a
+                # farmer sees what the source actually said, not only our
+                # normalisation of it.
+                "yield_value": v.yield_value,
+                "yield_unit": v.yield_unit,
+                "yield_original_text": v.yield_original_text,
+                "recommended_regions": v.recommended_regions or [],
+            }
+            for v in varieties
+        ],
+        "practice_count": len(practices),
+    }
+
+
+@router.get("/soil-types")
+def list_soil_types(
+    db: Session = Depends(get_db),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> dict:
+    total = db.scalar(select(func.count()).select_from(SoilType)) or 0
+    rows = db.scalars(
+        select(SoilType).order_by(SoilType.name).limit(limit).offset(offset)
+    ).all()
+    return {
+        "items": [{"id": str(s.id), "name": s.name} for s in rows],
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "note": None if total else _EMPTY_NOTE,
+    }
+
+
+@router.get("/nutrients")
+def list_nutrients(
+    db: Session = Depends(get_db),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> dict:
+    total = db.scalar(select(func.count()).select_from(Nutrient)) or 0
+    rows = db.scalars(
+        select(Nutrient).order_by(Nutrient.name).limit(limit).offset(offset)
+    ).all()
+    return {
+        "items": [{"id": str(n.id), "name": n.name} for n in rows],
+        "total": total,
+        "deficiency_records": db.scalar(
+            select(func.count()).select_from(NutrientDeficiency)
+        )
+        or 0,
+        "limit": limit,
+        "offset": offset,
+        "note": None if total else _EMPTY_NOTE,
+    }
+
+
+@router.get("/pests")
+def list_pests(
+    db: Session = Depends(get_db),
+    q: str | None = Query(default=None, max_length=200),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> dict:
+    conditions = []
+    if q:
+        like = f"%{q.lower()}%"
+        conditions.append(
+            func.lower(Pest.name).like(like)
+            | func.lower(func.coalesce(Pest.scientific_name, "")).like(like)
+        )
+    total = db.scalar(select(func.count()).select_from(Pest).where(*conditions)) or 0
+    rows = db.scalars(
+        select(Pest).where(*conditions).order_by(Pest.name).limit(limit).offset(offset)
+    ).all()
+    return {
+        "items": [
+            {"id": str(p.id), "name": p.name, "scientific_name": p.scientific_name}
+            for p in rows
+        ],
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "note": None if total else _EMPTY_NOTE,
+    }
+
+
+@router.get("/diseases")
+def list_diseases(
+    db: Session = Depends(get_db),
+    q: str | None = Query(default=None, max_length=200),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+) -> dict:
+    conditions = []
+    if q:
+        conditions.append(func.lower(Disease.name).like(f"%{q.lower()}%"))
+    total = db.scalar(select(func.count()).select_from(Disease).where(*conditions)) or 0
+    rows = db.scalars(
+        select(Disease)
+        .where(*conditions)
+        .order_by(Disease.name)
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    return {
+        "items": [{"id": str(d.id), "name": d.name} for d in rows],
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "note": None if total else _EMPTY_NOTE,
+    }
+
+
+# --- sources -------------------------------------------------------------
+
+
+@router.get("/sources")
+def list_sources(db: Session = Depends(get_db)) -> dict:
+    """Sources contributing approved content, for an attribution screen.
+
+    Only sources that actually contribute published content are listed. A
+    source the platform merely audited is not something to credit on a farmer's
+    phone as though it had supplied knowledge.
+    """
+    contributing = select(SourceDocument.source_id).where(
+        SourceDocument.status == DocumentStatus.APPROVED
+    )
+    rows = db.scalars(
+        select(KnowledgeSource)
+        .where(KnowledgeSource.id.in_(contributing))
+        .order_by(KnowledgeSource.name)
+    ).all()
+    return {
+        "sources": [
+            {
+                "id": str(s.id),
+                "name": s.name,
+                "organisation": s.organisation,
+                "url": s.base_url,
+                "licence": s.licence,
+                "licence_url": s.licence_url,
+                "attribution": s.attribution_text,
+                "region": s.region,
+                "country": s.country,
+            }
+            for s in rows
+        ],
+        "count": len(rows),
+        "note": (
+            "Sources that contribute approved content. The attribution shown "
+            "here must be reproduced wherever their content is displayed."
+        ),
+    }
+
+
+__all__ = ["MOBILE_API_VERSION", "SUPPORTED_LANGUAGES", "router"]

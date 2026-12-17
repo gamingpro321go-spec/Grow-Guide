@@ -1,0 +1,144 @@
+name: CI
+
+# Every job runs against SQLite, never the production Supabase project: CI must
+# never be able to read or mutate live agricultural data or cloud credentials.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (ruff + pytest)
+    runs-on: ubuntu-latest
+    env:
+      # Ephemeral, local-only. No Supabase connection string is used in CI.
+      DATABASE_URL: sqlite:///./storage/ci.db
+      ENVIRONMENT: test
+      SECRET_KEY: ci-only-not-a-real-secret-value-0000
+      JOBS_RUN_INLINE: "true"
+      STORAGE_BACKEND: local
+      PYTHONPATH: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Migrations apply cleanly from scratch
+        run: |
+          mkdir -p storage
+          alembic upgrade head
+          alembic downgrade base
+
+      - name: Tests
+        run: pytest -q
+
+  dashboard:
+    name: Dashboard (production build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/dashboard
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/dashboard/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Fail if the bundle contains anything secret-shaped
+        # The dashboard holds only the signed-in user's own session token. A
+        # service-role key or database URL reaching the bundle would be a
+        # serious leak, so the build is failed rather than published.
+        run: |
+          if grep -rEl "sb_secret_|service_role|postgresql\+psycopg://|sk-ant-" dist/ ; then
+            echo "::error::A secret-shaped string reached the dashboard bundle."
+            exit 1
+          fi
+          echo "Bundle is clean."
+
+  android:
+    name: Android (lint)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: android/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: ESLint
+        # The existing App.js carries one pre-existing exhaustive-deps warning,
+        # so warnings are reported but only errors fail the build.
+        run: npx eslint .
+
+  secrets:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Scan the working tree for live credentials
+        run: |
+          set +e
+          PATTERN='sb_secret_|service_role|eyJ[A-Za-z0-9_-]{30,}|sk-ant-api|AIza[0-9A-Za-z_-]{30}'
+          HITS=$(grep -rIEl "$PATTERN" \
+            --exclude-dir=.git \
+            --exclude-dir=node_modules \
+            --exclude=.env.example \
+            --exclude='*.md' \
+            --exclude-dir=tests \
+            . )
+          if [ -n "$HITS" ]; then
+            echo "::error::Possible credential material in: $HITS"
+            exit 1
+          fi
+          echo "No credential material found."
+
+      - name: Refuse committed keystores and env files
+        run: |
+          BAD=$(git ls-files | grep -E '(^|/)\.env$|\.keystore$|\.jks$|\.p12$|keystore\.properties$' || true)
+          if [ -n "$BAD" ]; then
+            echo "::error::These must never be committed: $BAD"
+            exit 1
+          fi
+          echo "No keystores or env files are tracked."

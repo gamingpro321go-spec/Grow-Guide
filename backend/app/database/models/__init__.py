@@ -25,6 +25,8 @@ from app.database.models.enums import (
     DocumentStatus,
     DuplicateMethod,
     EvidenceClass,
+    EvidenceStance,
+    EvidenceStrength,
     JobStatus,
     JobType,
     KnowledgeCategory,
@@ -37,6 +39,7 @@ from app.database.models.enums import (
     UserRole,
     VerificationStatus,
 )
+from app.database.models.evidence import ClaimRevision, EvidenceEvent, EvidenceRecord
 from app.database.models.knowledge import (
     KnowledgeClaim,
     KnowledgeRecord,
@@ -73,6 +76,7 @@ from app.database.models.taxonomy import (
     SpeciesName,
     TaxonomicRelationship,
     TaxonomicSynonym,
+    TaxonomyImport,
 )
 from app.database.models.user import User
 
@@ -93,6 +97,7 @@ __all__ = [
     "SpeciesName",
     "TaxonomicSynonym",
     "TaxonomicRelationship",
+    "TaxonomyImport",
     # agronomy
     "Crop",
     "CropVariety",
@@ -137,6 +142,11 @@ __all__ = [
     "DocumentStatus",
     "DuplicateMethod",
     "EvidenceClass",
+    "EvidenceStance",
+    "EvidenceStrength",
+    "EvidenceRecord",
+    "EvidenceEvent",
+    "ClaimRevision",
     "JobStatus",
     "JobType",
     "KnowledgeCategory",

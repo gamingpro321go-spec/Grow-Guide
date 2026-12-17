@@ -11,12 +11,18 @@ from app.collectors.safety import BLOCKED_HOSTNAMES, forbidden_ip_reason
 from app.collectors.urls import InvalidUrlError, normalise_url
 from app.database.models.enums import (
     CollectionScope,
+    DocumentStatus,
+    EvidenceClass,
+    EvidenceStance,
+    EvidenceStrength,
     JobStatus,
     JobType,
     KnowledgeCategory,
     PageDiscoveryStatus,
     PermissionStatus,
+    RiskLevel,
     UserRole,
+    VerificationStatus,
 )
 
 
@@ -375,6 +381,548 @@ class InventoryReport(BaseModel):
     sitemaps: list[dict[str, Any]] = Field(default_factory=list)
     errors: list[dict[str, Any]] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
+
+
+# --- Documents ------------------------------------------------------------
+
+
+class DocumentRead(ORMModel):
+    id: uuid.UUID
+    source_id: uuid.UUID
+    source_name: str | None = None
+    page_id: uuid.UUID | None = None
+    url: str
+    title: str | None = None
+    author: str | None = None
+    institution: str | None = None
+    publication_date: date | None = None
+    document_type: str | None = None
+    mime_type: str | None = None
+    byte_size: int | None = None
+    content_sha256: str | None = None
+    language: str | None = None
+    detected_languages: dict[str, Any] = Field(default_factory=dict)
+    page_count: int | None = None
+
+    status: DocumentStatus
+    status_reason: str | None = None
+    extracted_at: datetime | None = None
+    extraction_method: str | None = None
+    extraction_version: str | None = None
+    extraction_quality: float | None = None
+    extraction_error: str | None = None
+    extraction_attempts: int = 0
+    character_count: int | None = None
+    word_count: int | None = None
+    needs_ocr: bool = False
+    is_scanned: bool = False
+    ocr_applied: bool = False
+    ocr_confidence: float | None = None
+    unreadable_pages: list[Any] = Field(default_factory=list)
+
+    # Provenance travels with the document, not just with the source.
+    permission_status_at_extraction: str | None = None
+    licence: str | None = None
+    attribution_text: str | None = None
+
+    revision: int = 1
+    is_current: bool = True
+    supersedes_id: uuid.UUID | None = None
+    reviewed_at: datetime | None = None
+    review_notes: str | None = None
+
+    section_count: int = 0
+    # Populated by the router. The alias keeps model_validate() off the ORM's
+    # own `categories` relationship, which holds DocumentCategory rows.
+    categories: list[str] = Field(
+        default_factory=list, validation_alias="category_values"
+    )
+    created_at: datetime
+    updated_at: datetime
+
+
+class DocumentDetail(DocumentRead):
+    category_detail: list[dict[str, Any]] = Field(default_factory=list)
+    revisions: list[dict[str, Any]] = Field(default_factory=list)
+    original_text: str | None = None
+    cleaned_text: str | None = None
+
+
+class DocumentSectionRead(ORMModel):
+    id: uuid.UUID
+    ordinal: int
+    kind: str
+    text: str
+    heading_level: int | None = None
+    page_number: int | None = None
+    section_path: str | None = None
+    language: str | None = None
+    # Row/column grid for table sections, preserved exactly as extracted.
+    table_data: dict[str, Any] = Field(default_factory=dict)
+    character_count: int | None = None
+
+
+class DocumentListResponse(BaseModel):
+    items: list[DocumentRead]
+    total: int
+    limit: int
+    offset: int
+
+
+class DocumentStatisticsResponse(BaseModel):
+    total: int
+    by_status: dict[str, int] = Field(default_factory=dict)
+    by_category: dict[str, int] = Field(default_factory=dict)
+    by_language: dict[str, int] = Field(default_factory=dict)
+    sections: int = 0
+    blocked_by_permission: int = 0
+    needs_review: int = 0
+    failed: int = 0
+
+
+class DocumentIngestRequest(BaseModel):
+    force: bool = Field(
+        default=False,
+        description="Re-fetch and re-extract even when the content is unchanged.",
+    )
+
+
+class DocumentReviewRequest(BaseModel):
+    approved: bool
+    notes: str | None = Field(default=None, max_length=4000)
+
+
+class IngestResultRead(BaseModel):
+    document: DocumentRead
+    fetched: bool
+    stored: bool
+    extracted: bool
+    unchanged: bool
+    status: str
+    byte_size: int | None = None
+    content_sha256: str | None = None
+    storage_key: str | None = None
+    message: str | None = None
+    section_count: int = 0
+    extraction_quality: float | None = None
+    extraction_error: str | None = None
+
+
+# --- Taxonomy -------------------------------------------------------------
+
+
+class SpeciesRead(ORMModel):
+    id: uuid.UUID
+    scientific_name: str
+    accepted_name: str | None = None
+    authorship: str | None = None
+    rank: str | None = None
+    kingdom: str | None = None
+    phylum: str | None = None
+    family: str | None = None
+    genus: str | None = None
+    specific_epithet: str | None = None
+    infraspecific_epithet: str | None = None
+    domains: list[Any] = Field(default_factory=list)
+    external_ids: dict[str, Any] = Field(default_factory=dict)
+    verification_status: VerificationStatus
+    name_count: int = 0
+    synonym_count: int = 0
+    created_at: datetime
+    updated_at: datetime
+
+
+class SpeciesDetail(SpeciesRead):
+    names: list[dict[str, Any]] = Field(default_factory=list)
+    synonyms: list[dict[str, Any]] = Field(default_factory=list)
+    notes: str | None = None
+
+
+class SpeciesListResponse(BaseModel):
+    items: list[SpeciesRead]
+    total: int
+    limit: int
+    offset: int
+
+
+class CatalogueStatisticsResponse(BaseModel):
+    species_total: int
+    by_kingdom: dict[str, int] = Field(default_factory=dict)
+    by_family: dict[str, int] = Field(default_factory=dict)
+    by_verification_status: dict[str, int] = Field(default_factory=dict)
+    vernacular_names_total: int = 0
+    vernacular_names_by_language: dict[str, int] = Field(default_factory=dict)
+    synonyms_total: int = 0
+    imports: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class TaxonomyImportRead(ORMModel):
+    id: uuid.UUID
+    authority: str
+    dataset_key: str | None = None
+    dataset_title: str | None = None
+    dataset_version: str | None = None
+    licence: str | None = None
+    licence_url: str | None = None
+    attribution: str | None = None
+    source_url: str | None = None
+    query: dict[str, Any] = Field(default_factory=dict)
+    started_at: datetime
+    finished_at: datetime | None = None
+    status: str
+    records_seen: int = 0
+    species_created: int = 0
+    species_updated: int = 0
+    species_skipped: int = 0
+    names_created: int = 0
+    synonyms_created: int = 0
+    error_count: int = 0
+    errors: list[Any] = Field(default_factory=list)
+    notes: list[Any] = Field(default_factory=list)
+
+
+class TaxonomySourceReference(BaseModel):
+    authority: str
+    dataset_title: str
+    licence: str
+    licence_url: str
+    attribution: str
+    doi: str
+    verified_families: dict[str, int] = Field(default_factory=dict)
+    groups: dict[str, list[str]] = Field(default_factory=dict)
+    note: str
+
+
+class SpeciesImportRequest(BaseModel):
+    """Bounded by design: an unbounded import gives no definite answer."""
+
+    families: list[str] | None = Field(
+        default=None, description="Verified family names, e.g. ['Poaceae']"
+    )
+    groups: list[str] | None = Field(
+        default=None, description="Named family groups, e.g. ['cereals']"
+    )
+    max_species: int | None = Field(default=200, ge=1, le=20_000)
+    per_family_limit: int | None = Field(default=None, ge=1, le=20_000)
+    vernacular_limit: int = Field(default=20, ge=0, le=500)
+    include_synonyms: bool = Field(
+        default=False, description="One extra upstream request per species."
+    )
+
+    @field_validator("families", "groups")
+    @classmethod
+    def _limit_selection(cls, v: list[str] | None) -> list[str] | None:
+        if v is not None and len(v) > 100:
+            raise ValueError("At most 100 entries are allowed")
+        return v
+
+
+class SpeciesImportResult(BaseModel):
+    import_id: str
+    status: str
+    records_seen: int = 0
+    species_created: int = 0
+    species_updated: int = 0
+    species_skipped: int = 0
+    names_created: int = 0
+    synonyms_created: int = 0
+    errors: list[Any] = Field(default_factory=list)
+    notes: list[Any] = Field(default_factory=list)
+    families: dict[str, int] = Field(default_factory=dict)
+
+
+# --- URL intake and ingestion preview -------------------------------------
+
+
+class UrlIntakeRequest(BaseModel):
+    """Supply URLs as a list, or as pasted text / CSV content.
+
+    ``text`` accepts newline-separated URLs, a single-column list, or CSV with
+    a url/link/href column. At least one of the two fields must be given.
+    """
+
+    urls: list[str] | None = Field(default=None, max_length=5000)
+    text: str | None = Field(default=None, max_length=2_000_000)
+
+    @field_validator("urls")
+    @classmethod
+    def _strip_urls(cls, v: list[str] | None) -> list[str] | None:
+        if v is None:
+            return None
+        return [u.strip() for u in v if u and u.strip()]
+
+
+class UrlVerdictRead(BaseModel):
+    submitted: str
+    outcome: str
+    canonical_url: str | None = None
+    domain: str | None = None
+    section: str | None = None
+    reason: str | None = None
+    page_id: str | None = None
+
+
+class UrlIntakeResponse(BaseModel):
+    source_id: str
+    source_name: str
+    submitted_count: int
+    accepted: int
+    already_known: int
+    external: int
+    out_of_scope: int
+    invalid: int
+    duplicate_in_batch: int
+    external_domains: dict[str, int] = Field(default_factory=dict)
+    verdicts: list[UrlVerdictRead] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+
+
+class FormatBucketRead(BaseModel):
+    media_type: str
+    count: int
+    supported: bool
+    may_need_ocr: bool
+    note: str | None = None
+
+
+class IngestionPreviewResponse(BaseModel):
+    source_id: str
+    source_name: str
+    domain: str
+    permission_status: str
+
+    urls_total: int
+    urls_internal: int
+    urls_external: int
+    by_discovery_method: dict[str, int] = Field(default_factory=dict)
+    by_page_status: dict[str, int] = Field(default_factory=dict)
+    by_section: dict[str, int] = Field(default_factory=dict)
+
+    formats: list[FormatBucketRead] = Field(default_factory=list)
+    supported_count: int = 0
+    unsupported_count: int = 0
+    unknown_type_count: int = 0
+    may_need_ocr_count: int = 0
+    image_count: int = 0
+
+    documents_registered: int = 0
+    documents_by_status: dict[str, int] = Field(default_factory=dict)
+    duplicates_detected: int = 0
+    failed_count: int = 0
+    ready_to_process: int = 0
+    awaiting_review: int = 0
+
+    can_discover: bool = False
+    can_fetch: bool = False
+    permission_blockers: list[str] = Field(default_factory=list)
+    ocr_available: bool = False
+    ocr_detail: str | None = None
+    next_actions: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+
+
+class RegisterDocumentsRequest(BaseModel):
+    """Create document rows from known URLs. Still fetches nothing."""
+
+    limit: int = Field(default=500, ge=1, le=5000)
+
+
+class RegisterDocumentsResponse(BaseModel):
+    source_id: str
+    registered: int
+    already_present: int
+    blocked_by_permission: int
+    note: str
+
+
+# --- Claims and evidence --------------------------------------------------
+
+
+class ClaimRead(ORMModel):
+    id: uuid.UUID
+    record_id: uuid.UUID
+    claim_type: str
+    statement: str
+    crop_name: str | None = None
+    variety_name: str | None = None
+    region: str | None = None
+    season: str | None = None
+    soil_type: str | None = None
+    climate: str | None = None
+    growth_stage: str | None = None
+    value_numeric: float | None = None
+    value_min: float | None = None
+    value_max: float | None = None
+    original_value_text: str | None = None
+    original_unit: str | None = None
+    normalised_unit: str | None = None
+    source_id: uuid.UUID
+    source_url: str
+    source_document_id: uuid.UUID | None = None
+    page_number: int | None = None
+    section_reference: str | None = None
+    quoted_excerpt: str | None = None
+    publication_date: date | None = None
+    language: str
+    evidence_class: EvidenceClass
+    verification_status: VerificationStatus
+    risk_level: RiskLevel
+    revision: int
+    review_notes: str | None = None
+    is_unsupported: bool = False
+    evidence_count: int = 0
+    contradicting_count: int = 0
+    created_at: datetime
+    updated_at: datetime
+
+
+class EvidenceRead(ORMModel):
+    id: uuid.UUID
+    claim_id: uuid.UUID
+    source_id: uuid.UUID | None = None
+    document_id: uuid.UUID | None = None
+    section_id: uuid.UUID | None = None
+    research_study_id: uuid.UUID | None = None
+    source_url: str | None = None
+    page_number: int | None = None
+    section_reference: str | None = None
+    quoted_excerpt: str | None = None
+    citation: str | None = None
+    publication_date: date | None = None
+    language: str
+    evidence_class: EvidenceClass
+    stance: EvidenceStance
+    strength: EvidenceStrength
+    quality_factors: dict[str, Any] = Field(default_factory=dict)
+    extraction_method: str
+    model_provider: str | None = None
+    model_name: str | None = None
+    # Diagnostic only. A model confidence score is never verification.
+    model_confidence: float | None = None
+    verification_status: VerificationStatus
+    reviewed_at: datetime | None = None
+    review_notes: str | None = None
+    is_active: bool
+    detached_reason: str | None = None
+    created_at: datetime
+
+
+class EvidenceEventRead(ORMModel):
+    id: uuid.UUID
+    created_at: datetime
+    action: str
+    actor_label: str | None = None
+    from_status: str | None = None
+    to_status: str | None = None
+    notes: str | None = None
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class ClaimRevisionRead(ORMModel):
+    id: uuid.UUID
+    created_at: datetime
+    revision: int
+    changed_fields: list[Any] = Field(default_factory=list)
+    change_reason: str | None = None
+    verification_status: str | None = None
+    actor_label: str | None = None
+    snapshot: dict[str, Any] = Field(default_factory=dict)
+
+
+class ClaimReadinessResponse(BaseModel):
+    claim_id: str
+    publishable: bool
+    verification_status: str
+    supporting_active: int = 0
+    contradicting_active: int = 0
+    human_verified_evidence: int = 0
+    authoritative_evidence: int = 0
+    open_conflicts: int = 0
+    blockers: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)
+
+
+class ClaimDetail(ClaimRead):
+    evidence: list[EvidenceRead] = Field(default_factory=list)
+    revisions: list[ClaimRevisionRead] = Field(default_factory=list)
+    conflicts: list[dict[str, Any]] = Field(default_factory=list)
+    readiness: ClaimReadinessResponse | None = None
+
+
+class ClaimListResponse(BaseModel):
+    items: list[ClaimRead]
+    total: int
+    limit: int
+    offset: int
+
+
+class EvidenceListResponse(BaseModel):
+    items: list[EvidenceRead]
+    total: int
+    limit: int
+    offset: int
+
+
+class EvidenceAttachRequest(BaseModel):
+    document_id: uuid.UUID | None = None
+    section_id: uuid.UUID | None = None
+    research_study_id: uuid.UUID | None = None
+    source_url: str | None = Field(default=None, max_length=2048)
+    page_number: int | None = Field(default=None, ge=1)
+    section_reference: str | None = Field(default=None, max_length=300)
+    quoted_excerpt: str | None = Field(default=None, max_length=20000)
+    citation: str | None = Field(default=None, max_length=4000)
+    evidence_class: EvidenceClass = EvidenceClass.UNSOURCED
+    stance: EvidenceStance = EvidenceStance.SUPPORTS
+    strength: EvidenceStrength = EvidenceStrength.UNGRADED
+    quality_factors: dict[str, Any] = Field(default_factory=dict)
+    extraction_method: Literal["manual", "rules", "ai"] = "manual"
+
+
+class EvidenceDetachRequest(BaseModel):
+    reason: str = Field(min_length=3, max_length=4000)
+
+
+class EvidenceReviewRequest(BaseModel):
+    verified: bool
+    expert: bool = False
+    strength: EvidenceStrength | None = None
+    quality_factors: dict[str, Any] | None = None
+    notes: str | None = Field(default=None, max_length=4000)
+
+
+class ClaimUpdateRequest(BaseModel):
+    statement: str | None = Field(default=None, min_length=3, max_length=20000)
+    claim_type: str | None = Field(default=None, max_length=80)
+    crop_name: str | None = Field(default=None, max_length=200)
+    variety_name: str | None = Field(default=None, max_length=200)
+    region: str | None = Field(default=None, max_length=200)
+    season: str | None = Field(default=None, max_length=60)
+    soil_type: str | None = Field(default=None, max_length=120)
+    climate: str | None = Field(default=None, max_length=120)
+    growth_stage: str | None = Field(default=None, max_length=120)
+    value_numeric: float | None = None
+    value_min: float | None = None
+    value_max: float | None = None
+    original_value_text: str | None = Field(default=None, max_length=500)
+    original_unit: str | None = Field(default=None, max_length=80)
+    normalised_unit: str | None = Field(default=None, max_length=80)
+    evidence_class: EvidenceClass | None = None
+    risk_level: RiskLevel | None = None
+    change_reason: str | None = Field(default=None, max_length=4000)
+
+
+class EvidenceStatisticsResponse(BaseModel):
+    claims_total: int
+    evidence_active: int
+    evidence_detached: int
+    by_verification_status: dict[str, int] = Field(default_factory=dict)
+    by_stance: dict[str, int] = Field(default_factory=dict)
+    by_evidence_class: dict[str, int] = Field(default_factory=dict)
+    by_extraction_method: dict[str, int] = Field(default_factory=dict)
+    awaiting_review: int = 0
+    open_conflicts: int = 0
+    claims_without_evidence: int = 0
 
 
 # --- Overview -------------------------------------------------------------

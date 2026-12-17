@@ -272,6 +272,41 @@ interface and reports whether it is configured via `GET /api/v1/settings`.
 
 ---
 
+## Repository layout (monorepo)
+
+```
+backend/            FastAPI application, SQLAlchemy models, services
+apps/dashboard/     React + Vite administration dashboard
+android/            GrowGuide Expo app (com.suriya.growguide)
+migrations/         Alembic
+tests/              unit · integration · security · ingestion · packages · storage
+docs/               architecture, permissions, API, deployment, operator runbook
+.github/workflows/  CI (ruff, pytest, dashboard build, android lint, secret scan)
+vercel.json         dashboard deployment configuration
+```
+
+The Android app is integrated here as a directory. Its original standalone
+repository remains on disk with its own history, and the release keystore is
+deliberately **not** in this repository — see
+[docs/deployment.md](docs/deployment.md).
+
+## Hosting
+
+Vercel hosts the **dashboard only**. FastAPI and the ingestion workers need a
+container host (Fly.io, Render, Railway) because the workers must survive
+restarts and honour per-host crawl delays. Supabase provides PostgreSQL and
+private object storage. Full details and the pre-production checklist are in
+[docs/deployment.md](docs/deployment.md).
+
+## Returning with source URLs
+
+[docs/operator-runbook.md](docs/operator-runbook.md) is the step-by-step
+procedure: register a source, paste or upload a URL list, record the
+permission with its legal basis, preview exactly what would be collected, then
+fetch, extract and review.
+
+---
+
 ## Documentation
 
 - [docs/architecture.md](docs/architecture.md) — components and data flow

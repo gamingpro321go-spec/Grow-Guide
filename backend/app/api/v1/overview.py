@@ -80,10 +80,10 @@ MODULES: tuple[ModuleStatus, ...] = (
         key="documents",
         label="Documents",
         milestone=3,
-        state="planned",
+        state="available",
         detail=(
-            "Document retention is blocked until a source records "
-            "extraction_allowed with a legal basis."
+            "Document library, viewer, extraction and review. Retention stays "
+            "blocked until a source records extraction_allowed with a basis."
         ),
     ),
     ModuleStatus(
@@ -97,8 +97,11 @@ MODULES: tuple[ModuleStatus, ...] = (
         key="species",
         label="Species Catalogue",
         milestone=3,
-        state="planned",
-        detail="Schema is migrated and queryable; the catalogue is intentionally empty.",
+        state="available",
+        detail=(
+            "Searchable catalogue with GBIF Backbone (CC0 1.0) import and "
+            "per-run provenance. Imported records are not marked verified."
+        ),
     ),
     ModuleStatus(
         key="crops",
@@ -174,8 +177,11 @@ MODULES: tuple[ModuleStatus, ...] = (
         key="review-queue",
         label="Review Queue",
         milestone=4,
-        state="planned",
-        detail="Human review is mandatory before any publication.",
+        state="available",
+        detail=(
+            "Claim and evidence review. Evidence traces to a document section; "
+            "model confidence is never treated as verification."
+        ),
     ),
     ModuleStatus(
         key="languages",

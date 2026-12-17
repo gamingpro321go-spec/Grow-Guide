@@ -1,0 +1,37 @@
+{
+  "expo": {
+    "name": "Grow guide",
+    "slug": "grow-guide",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "com.suriya.growguide",
+      "adaptiveIcon": {
+        "backgroundColor": "#1F5A2E",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      }
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Grow guide uses the camera so you can photograph a sick plant and ask about it.",
+          "microphonePermission": false
+        }
+      ],
+      "expo-secure-store",
+      "expo-audio",
+      "expo-sqlite"
+    ],
+    "web": {
+      "favicon": "./assets/favicon.png"
+    }
+  }
+}

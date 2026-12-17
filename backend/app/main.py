@@ -11,11 +11,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.v1 import auth as auth_router
+from app.api.v1 import documents as documents_router
+from app.api.v1 import evidence as evidence_router
 from app.api.v1 import ingestion as ingestion_router
+from app.api.v1 import mobile as mobile_router
 from app.api.v1 import overview as overview_router
 from app.api.v1 import packages as packages_router
 from app.api.v1 import sources as sources_router
 from app.api.v1 import storage as storage_router
+from app.api.v1 import taxonomy as taxonomy_router
 from app.collectors.permissions import PermissionDeniedError
 from app.collectors.safety import DomainNotAllowedError, SSRFError
 from app.core.config import settings
@@ -152,9 +156,14 @@ prefix = settings.api_v1_prefix
 app.include_router(auth_router.router, prefix=prefix)
 app.include_router(sources_router.router, prefix=prefix)
 app.include_router(ingestion_router.router, prefix=prefix)
+app.include_router(documents_router.router, prefix=prefix)
+app.include_router(taxonomy_router.router, prefix=prefix)
+app.include_router(evidence_router.router, prefix=prefix)
 app.include_router(overview_router.router, prefix=prefix)
 app.include_router(packages_router.router, prefix=prefix)
 app.include_router(storage_router.router, prefix=prefix)
+# The contract the Android application depends on; see app/api/v1/mobile.py.
+app.include_router(mobile_router.router, prefix=prefix)
 
 
 @app.get("/health", tags=["system"])

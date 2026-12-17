@@ -5,6 +5,9 @@ import { Spinner } from './components/States.jsx'
 
 import AuditLogs from './pages/AuditLogs.jsx'
 import DataSources from './pages/DataSources.jsx'
+import DocumentDetail from './pages/DocumentDetail.jsx'
+import EvidenceReview from './pages/EvidenceReview.jsx'
+import Documents from './pages/Documents.jsx'
 import IngestionJobs from './pages/IngestionJobs.jsx'
 import Inventory from './pages/Inventory.jsx'
 import JobDetail from './pages/JobDetail.jsx'
@@ -13,6 +16,8 @@ import ModulePage from './pages/ModulePage.jsx'
 import Overview from './pages/Overview.jsx'
 import Packages from './pages/Packages.jsx'
 import SourceDetail from './pages/SourceDetail.jsx'
+import SourceIngestion from './pages/SourceIngestion.jsx'
+import Species from './pages/Species.jsx'
 import SystemSettings from './pages/SystemSettings.jsx'
 import UrlHistory from './pages/UrlHistory.jsx'
 import WebsiteCollector from './pages/WebsiteCollector.jsx'
@@ -35,18 +40,6 @@ function RequireAuth({ children }) {
 // and the precondition for data to appear, rather than showing sample data.
 const PENDING_MODULES = [
   {
-    path: '/documents',
-    moduleKey: 'documents',
-    title: 'Documents',
-    countKey: 'documents',
-    requirement: [
-      'The owning source must record extraction_allowed with a legal basis.',
-      'A discovery audit must have located the HTML pages or PDFs.',
-    ],
-    milestoneWork:
-      'Permission-gated HTML and PDF extraction, table extraction preserving rows, columns and original units, OCR for scanned Tamil and English documents, and image metadata capture without downloading binaries.',
-  },
-  {
     path: '/knowledge',
     moduleKey: 'extracted-knowledge',
     title: 'Extracted Knowledge',
@@ -57,18 +50,6 @@ const PENDING_MODULES = [
     ],
     milestoneWork:
       'Claude/Gemini provider abstraction producing structured candidates validated against Pydantic schemas, with page-level source references, confidence reporting and flags for unsupported or contradictory claims.',
-  },
-  {
-    path: '/species',
-    moduleKey: 'species',
-    title: 'Species Catalogue',
-    countKey: 'species',
-    requirement: [
-      'Species rows are created only from approved extractions or an imported taxonomic authority.',
-      'Scientific names are reconciled against synonyms before a record is accepted.',
-    ],
-    milestoneWork:
-      'Taxonomy ingestion and scientific-name normalisation. The catalogue grows from evidence; it is never bulk-generated.',
   },
   {
     path: '/crops',
@@ -165,15 +146,6 @@ const PENDING_MODULES = [
       'Conflicting recommendations are never silently merged. Claims differing in crop, variety, region, season, soil, climate or growth stage are kept as separately scoped knowledge; genuine contradictions go to human review.',
   },
   {
-    path: '/review-queue',
-    moduleKey: 'review-queue',
-    title: 'Review Queue',
-    countKey: 'review_queue_pending',
-    requirement: ['Extraction candidates must exist to review (Milestone 4).'],
-    milestoneWork:
-      'Side-by-side review of original source content against the structured extraction, with field editing, scientific-name and unit correction, and mandatory expert sign-off for high-risk veterinary and chemical recommendations.',
-  },
-  {
     path: '/languages',
     moduleKey: 'languages',
     title: 'Language Management',
@@ -221,7 +193,12 @@ export default function App() {
         <Route path="/sources" element={<DataSources />} />
         <Route path="/sources/:sourceId" element={<SourceDetail />} />
         <Route path="/sources/:sourceId/inventory" element={<Inventory />} />
+        <Route path="/sources/:sourceId/ingestion" element={<SourceIngestion />} />
         <Route path="/collector" element={<WebsiteCollector />} />
+        <Route path="/documents" element={<Documents />} />
+        <Route path="/documents/:documentId" element={<DocumentDetail />} />
+        <Route path="/species" element={<Species />} />
+        <Route path="/review-queue" element={<EvidenceReview />} />
         <Route path="/jobs" element={<IngestionJobs />} />
         <Route path="/jobs/:jobId" element={<JobDetail />} />
         <Route path="/urls/:pageId" element={<UrlHistory />} />

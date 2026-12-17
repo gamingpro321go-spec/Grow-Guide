@@ -189,6 +189,32 @@ class EvidenceClass(str, enum.Enum):
     UNSOURCED = "unsourced"
 
 
+class EvidenceStance(str, enum.Enum):
+    """What a piece of evidence does to a claim.
+
+    ``CONTRADICTS`` is a first-class value: conflicting sources are recorded
+    and surfaced, never silently dropped in favour of the agreeable one.
+    """
+
+    SUPPORTS = "supports"
+    CONTRADICTS = "contradicts"
+    QUALIFIES = "qualifies"
+    CONTEXT = "context"
+
+
+class EvidenceStrength(str, enum.Enum):
+    """Transparent strength grade, set by a reviewer from stated factors.
+
+    Deliberately separate from any model confidence score: an opaque number
+    from a language model is not a measure of scientific support.
+    """
+
+    UNGRADED = "ungraded"
+    WEAK = "weak"
+    MODERATE = "moderate"
+    STRONG = "strong"
+
+
 class RiskLevel(str, enum.Enum):
     LOW = "low"
     MODERATE = "moderate"

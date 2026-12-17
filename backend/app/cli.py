@@ -7,6 +7,9 @@
     python -m app.cli register-tnau           # register the TNAU source (pending)
     python -m app.cli discover <source-slug>  # run a discovery-only audit
     python -m app.cli check-cloud             # verify DB + storage + config
+    python -m app.cli verify-taxa             # re-check the hardcoded GBIF keys
+    python -m app.cli import-species ...      # import species from GBIF (CC0)
+    python -m app.cli catalogue               # species catalogue statistics
 
 Audit attribution
 -----------------
@@ -428,6 +431,188 @@ def cmd_audit_log(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_verify_taxa(args: argparse.Namespace) -> int:
+    """Re-check every hardcoded GBIF family key against the live API.
+
+    ``AGRICULTURAL_TAXA`` maps a family name to a numeric GBIF key. A wrong key
+    does not fail loudly -- it silently imports the wrong organisms, and five of
+    these were wrong when first written (7652 is Chthoniidae, a pseudoscorpion
+    family, not Zingiberaceae). This command is the guard: it asks GBIF what each
+    key actually is and reports every mismatch.
+
+    Read-only. It writes nothing to the database.
+    """
+    from app.taxonomy.gbif import AGRICULTURAL_TAXA, GbifClient
+
+    names = sorted(AGRICULTURAL_TAXA) if not args.family else [args.family]
+    mismatches: list[str] = []
+    unreachable: list[str] = []
+
+    with GbifClient() as client:
+        for name in names:
+            declared = AGRICULTURAL_TAXA.get(name)
+            if declared is None:
+                print(f"  {name:<22} NOT DECLARED")
+                mismatches.append(name)
+                continue
+            try:
+                taxon = client.match_name(name)
+            except Exception as error:  # reported, never swallowed
+                print(f"  {name:<22} {declared:<9} UNREACHABLE ({error})")
+                unreachable.append(name)
+                continue
+
+            if taxon is None:
+                print(f"  {name:<22} {declared:<9} MISMATCH -- GBIF knows no such name")
+                mismatches.append(name)
+                continue
+
+            rank = (taxon.rank or "").upper()
+            if taxon.key == declared and rank == "FAMILY":
+                print(f"  {name:<22} {declared:<9} ok")
+            else:
+                print(
+                    f"  {name:<22} {declared:<9} MISMATCH -- GBIF resolves "
+                    f"{name!r} to key {taxon.key} "
+                    f"({taxon.scientific_name}, rank {rank or 'unknown'})"
+                )
+                mismatches.append(name)
+
+    print()
+    print(
+        f"Checked {len(names)} families: {len(mismatches)} mismatched, "
+        f"{len(unreachable)} unreachable"
+    )
+    if mismatches:
+        print("Fix app/taxonomy/gbif.py before importing; a wrong key imports the wrong organisms.")
+    # Unreachable is not a failure of the data -- the network may simply be down.
+    return 1 if mismatches else 0
+
+
+def cmd_import_species(args: argparse.Namespace) -> int:
+    """Import accepted species from the GBIF Backbone Taxonomy (CC0 1.0).
+
+    Nomenclature only. Every record is stored as machine-extracted, never as
+    verified, because GBIF settles what an organism is called and nothing about
+    the agricultural guidance attached to it.
+    """
+    from app.taxonomy.importer import import_species
+
+    last: dict[str, int] = {}
+
+    def progress(family: str, done: int, total: int) -> None:
+        # One line per thousand; a per-record meter buries the real output.
+        if done - last.get(family, 0) >= 1000 or done == total:
+            last[family] = done
+            print(f"   {family:<20}{done:>7,} / {total:,}", flush=True)
+
+    with SessionLocal() as db:
+        actor, error = _resolve_actor(db, "import-species", args.actor_email)
+        if error:
+            print(error, file=sys.stderr)
+            return 1
+        result = import_species(
+            db,
+            families=args.families or None,
+            groups=args.groups or None,
+            max_species=args.max_species,
+            per_family_limit=args.per_family_limit,
+            vernacular_limit=args.vernacular_limit,
+            include_synonyms=args.include_synonyms,
+            actor=actor,
+            progress=progress,
+        )
+        db.commit()
+
+    print()
+    for label, value in result.as_dict().items():
+        print(f"  {label:<20} {value}")
+    # Partial success is still a failure to report: a run that silently dropped
+    # records must not look identical to a clean one.
+    return 0 if not result.counters.errors else 1
+
+
+def cmd_catalogue(_: argparse.Namespace) -> int:
+    """Print real species catalogue counts. Never estimates."""
+    from app.taxonomy.importer import catalogue_statistics
+
+    with SessionLocal() as db:
+        stats = catalogue_statistics(db)
+
+    def show(value, indent: int = 2) -> None:
+        pad = " " * indent
+        if isinstance(value, dict):
+            for key, item in value.items():
+                if isinstance(item, dict):
+                    print(f"{pad}{key}:")
+                    show(item, indent + 2)
+                else:
+                    print(f"{pad}{key:<24} {item}")
+        else:
+            print(f"{pad}{value}")
+
+    show(stats)
+    return 0
+
+
+
+def cmd_backup(args: argparse.Namespace) -> int:
+    """Write a restorable logical dump of the configured database."""
+    from app.services.backup import create_dump
+
+    destination = Path(args.destination)
+    manifest = create_dump(engine, destination, compress=not args.no_compress)
+    print(f"Dump written to {destination}")
+    print(f"  revision : {manifest.alembic_revision}")
+    print(f"  dialect  : {manifest.dialect} {manifest.server_version or ''}".rstrip())
+    print(f"  tables   : {len(manifest.tables)}")
+    print(f"  rows     : {manifest.total_rows}")
+    for note in manifest.notes:
+        print(f"  note     : {note}")
+    return 0
+
+
+def cmd_verify_backup(args: argparse.Namespace) -> int:
+    """Check a dump's integrity against the live database."""
+    from app.services.backup import verify_dump
+
+    report = verify_dump(engine, Path(args.source))
+    print(f"Dump            : {report['source']}")
+    print(f"Dump revision   : {report['manifest_revision']}")
+    print(f"DB revision     : {report['database_revision']}")
+    print(f"Revision match  : {report['revision_matches']}")
+    print(f"Tables checked  : {report['tables_checked']}")
+    print(f"Rows in dump    : {report['total_rows_in_dump']}")
+    for problem in report["problems"]:
+        print(f"  - {problem}")
+    print(f"RESULT: {'verified' if report['ok'] else 'FAILED'}")
+    return 0 if report["ok"] else 1
+
+
+def cmd_restore(args: argparse.Namespace) -> int:
+    """Load a dump into an empty, already-migrated database."""
+    from app.services.backup import restore_dump
+
+    if not args.i_understand_this_overwrites:
+        print(
+            "Refusing to restore without --i-understand-this-overwrites. The target "
+            "must be an empty database already migrated to the dump's revision.",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        report = restore_dump(
+            engine, Path(args.source), force_revision_mismatch=args.force_revision_mismatch
+        )
+    except ValueError as exc:
+        print(f"Refused: {exc}", file=sys.stderr)
+        return 1
+    print(f"Restored {report['total_rows']} row(s) across {len(report['restored'])} table(s)")
+    for problem in report["problems"]:
+        print(f"  - {problem}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="foundry", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -509,6 +694,27 @@ def main(argv: list[str] | None = None) -> int:
     _add_actor_flag(permission)
     permission.set_defaults(func=cmd_record_permission)
 
+    backup = sub.add_parser("backup", help="write a restorable logical database dump")
+    backup.add_argument("destination")
+    backup.add_argument("--no-compress", action="store_true")
+    backup.set_defaults(func=cmd_backup)
+
+    verify = sub.add_parser("verify-backup", help="check a dump against the database")
+    verify.add_argument("source")
+    verify.set_defaults(func=cmd_verify_backup)
+
+    restore = sub.add_parser("restore", help="load a dump into an empty migrated database")
+    restore.add_argument("source")
+    restore.add_argument(
+        "--i-understand-this-overwrites",
+        dest="i_understand_this_overwrites",
+        action="store_true",
+    )
+    restore.add_argument(
+        "--force-revision-mismatch", dest="force_revision_mismatch", action="store_true"
+    )
+    restore.set_defaults(func=cmd_restore)
+
     sub.add_parser("jobs", help="list recent ingestion jobs").set_defaults(func=cmd_jobs)
 
     sub.add_parser(
@@ -519,6 +725,61 @@ def main(argv: list[str] | None = None) -> int:
     audit_log = sub.add_parser("audit-log", help="show the most recent audit entries")
     audit_log.add_argument("--limit", type=int, default=20)
     audit_log.set_defaults(func=cmd_audit_log)
+
+    verify = sub.add_parser(
+        "verify-taxa",
+        help="re-check the hardcoded GBIF family keys against the live API",
+        description=(
+            "A wrong family key imports the wrong organisms silently. This "
+            "command asks GBIF what each declared key actually is. Read-only."
+        ),
+    )
+    verify.add_argument(
+        "--family", default=None, help="check one family instead of all of them"
+    )
+    verify.set_defaults(func=cmd_verify_taxa)
+
+    importer = sub.add_parser(
+        "import-species",
+        help="import accepted species from the GBIF Backbone Taxonomy (CC0 1.0)",
+        description=(
+            "Imports nomenclature only, recorded as machine-extracted. Run "
+            "verify-taxa first if the family keys have been edited."
+        ),
+    )
+    importer.add_argument(
+        "--family",
+        dest="families",
+        action="append",
+        default=[],
+        help="family name; repeatable",
+    )
+    importer.add_argument(
+        "--group",
+        dest="groups",
+        action="append",
+        default=[],
+        help="named group of families; repeatable",
+    )
+    importer.add_argument(
+        "--max-species", dest="max_species", type=int, default=None
+    )
+    importer.add_argument(
+        "--per-family-limit", dest="per_family_limit", type=int, default=None
+    )
+    importer.add_argument(
+        "--vernacular-limit", dest="vernacular_limit", type=int, default=200,
+        help="fetch vernacular names for the first N species of each family",
+    )
+    importer.add_argument(
+        "--include-synonyms", dest="include_synonyms", action="store_true"
+    )
+    _add_actor_flag(importer)
+    importer.set_defaults(func=cmd_import_species)
+
+    sub.add_parser(
+        "catalogue", help="print real species catalogue counts"
+    ).set_defaults(func=cmd_catalogue)
 
     args = parser.parse_args(argv)
     return args.func(args)

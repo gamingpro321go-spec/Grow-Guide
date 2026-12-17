@@ -32,3 +32,25 @@ storage/exports/*
 Thumbs.db
 .idea/
 .vscode/
+
+# --- Android (integrated at android/) ---------------------------------------
+android/node_modules/
+android/.expo/
+android/dist/
+android/web-build/
+android/android/          # native build output, ~1.5 GB
+android/ios/
+# Signing material must never be committed. The release keystore lives only on
+# the developer machine and in EAS; losing it means never updating the app, and
+# leaking it means someone else can sign as you.
+android/credentials/
+**/*.keystore
+**/*.jks
+**/*.p12
+**/*.p8
+**/*.mobileprovision
+keystore.properties
+
+# --- Local backups and dumps -------------------------------------------------
+_backups/
+*.csv.gz

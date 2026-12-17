@@ -309,6 +309,9 @@ export default function SourceDetail() {
         </div>
         <div className="flex items-center gap-3">
           <PermissionBadge status={source.permission_status} />
+          <Link to={`/sources/${source.id}/ingestion`} className="btn-primary">
+            Submit URLs / ingestion
+          </Link>
           {source.discovered_url_count > 0 ? (
             <Link to={`/sources/${source.id}/inventory`} className="btn-secondary">
               View inventory ({source.discovered_url_count})

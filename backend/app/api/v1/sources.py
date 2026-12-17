@@ -9,27 +9,37 @@ from sqlalchemy.orm import Session
 
 from app.api.schemas import (
     CapabilityState,
+    IngestionPreviewResponse,
     PermissionCreate,
     PermissionRead,
+    RegisterDocumentsRequest,
+    RegisterDocumentsResponse,
     SourceCreate,
     SourceDetail,
     SourceRead,
     SourceUpdate,
+    UrlIntakeRequest,
+    UrlIntakeResponse,
 )
 from app.auth.dependencies import client_fingerprint, require_admin, require_any_user
 from app.collectors.permissions import Capability, evaluate, permission_gaps
 from app.collectors.urls import InvalidUrlError
 from app.database.models import (
+    DocumentStatus,
     IngestionJob,
     KnowledgeSource,
     PermissionStatus,
+    SourceDocument,
     SourcePage,
     SourcePermission,
     User,
 )
 from app.database.session import get_db
+from app.processing.documents import register_documents_from_pages
 from app.services import audit
+from app.services.ingestion_preview import build_preview
 from app.services.sources import check_capability, record_permission, register_source
+from app.services.url_intake import intake_urls, parse_url_text
 
 router = APIRouter(prefix="/sources", tags=["sources"])
 
@@ -371,3 +381,149 @@ def section_rule_reference(_: User = Depends(require_any_user)) -> dict:
             f"{FALLBACK_CATEGORY!r}.",
         ],
     }
+
+
+@router.post(
+    "/{source_id}/urls",
+    response_model=UrlIntakeResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def submit_urls(
+    source_id: uuid.UUID,
+    payload: UrlIntakeRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+) -> UrlIntakeResponse:
+    """Submit URLs for a source, individually or in bulk.
+
+    Accepts a JSON list, newline-separated text, or CSV with a url column.
+    Records URL metadata ONLY -- nothing is fetched, so this is safe to run
+    against a source that has no permission yet. Each URL comes back with a
+    verdict explaining whether it was accepted and, if not, why.
+    """
+    source = _load_source(db, source_id)
+
+    urls = list(payload.urls or [])
+    if payload.text:
+        urls.extend(parse_url_text(payload.text))
+    if not urls:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Supply at least one URL via 'urls' or 'text'.",
+        )
+
+    try:
+        result = intake_urls(
+            db,
+            source=source,
+            urls=urls,
+            actor=audit.user_actor(current_user),
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
+
+    ip, user_agent = client_fingerprint(request)
+    audit.record(
+        db,
+        action="source.url_intake",
+        actor=audit.user_actor(current_user),
+        entity_type="knowledge_source",
+        entity_id=source.id,
+        summary=(
+            f"URL intake for {source.name}: {result.accepted} accepted of "
+            f"{result.submitted_count} submitted"
+        ),
+        payload={"accepted": result.accepted, "submitted": result.submitted_count},
+        ip_address=ip,
+        user_agent=user_agent,
+    )
+    return UrlIntakeResponse(**result.as_dict())
+
+
+@router.get("/{source_id}/preview", response_model=IngestionPreviewResponse)
+def ingestion_preview(
+    source_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_any_user),
+) -> IngestionPreviewResponse:
+    """What would happen if collection were authorised for this source.
+
+    Reports the known URLs, their apparent document types, which are supported,
+    which may need OCR, which are duplicates, which failed, which are ready to
+    process, and exactly what is blocking the rest. Fetches nothing.
+    """
+    source = _load_source(db, source_id)
+    return IngestionPreviewResponse(**build_preview(db, source=source).as_dict())
+
+
+@router.post(
+    "/{source_id}/documents",
+    response_model=RegisterDocumentsResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def register_documents(
+    source_id: uuid.UUID,
+    payload: RegisterDocumentsRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+) -> RegisterDocumentsResponse:
+    """Create a document row for every known URL of this source.
+
+    Retrieves nothing. On a source without extraction permission every row is
+    created as ``permission_blocked``, which is the honest picture: we know
+    what is there and we may not read it.
+    """
+    source = _load_source(db, source_id)
+    before = db.scalar(
+        select(func.count())
+        .select_from(SourceDocument)
+        .where(SourceDocument.source_id == source.id)
+    ) or 0
+
+    documents = register_documents_from_pages(
+        db,
+        source=source,
+        limit=payload.limit,
+        actor=audit.user_actor(current_user),
+    )
+    db.flush()
+    after = db.scalar(
+        select(func.count())
+        .select_from(SourceDocument)
+        .where(SourceDocument.source_id == source.id)
+    ) or 0
+    created = after - before
+    blocked = sum(
+        1 for d in documents if d.status is DocumentStatus.PERMISSION_BLOCKED
+    )
+
+    ip, user_agent = client_fingerprint(request)
+    audit.record(
+        db,
+        action="source.documents_registered",
+        actor=audit.user_actor(current_user),
+        entity_type="knowledge_source",
+        entity_id=source.id,
+        summary=(
+            f"Registered {created} document row(s) for {source.name}; "
+            f"{blocked} blocked by permission"
+        ),
+        payload={"created": created, "blocked": blocked, "limit": payload.limit},
+        ip_address=ip,
+        user_agent=user_agent,
+    )
+    return RegisterDocumentsResponse(
+        source_id=str(source.id),
+        registered=created,
+        already_present=len(documents) - created,
+        blocked_by_permission=blocked,
+        note=(
+            "Document rows record that a URL exists. No content was retrieved. "
+            "Blocked rows become fetchable once extraction permission with a "
+            "legal basis is recorded."
+        ),
+    )

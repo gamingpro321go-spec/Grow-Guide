@@ -7,8 +7,19 @@ stable identifier.
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 
-from sqlalchemy import Boolean, Enum, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Enum,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
@@ -116,3 +127,58 @@ class TaxonomicRelationship(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     relationship_type: Mapped[str] = mapped_column(String(40), default="parent_of", nullable=False)
     rank_distance: Mapped[int | None] = mapped_column(Integer)
     authority: Mapped[str | None] = mapped_column(String(200))
+
+
+class TaxonomyImport(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """Provenance for one run of a taxonomic dataset import.
+
+    A species record is only trustworthy if you can say where it came from.
+    This table answers that for every import: which authority, which dataset,
+    which version, under what licence, with what attribution, and when.
+
+    It is also what makes re-import safe. ``source_record_count`` and the
+    counters below let a second run be compared against the first, so a
+    partial or failed import is visible rather than being mistaken for a
+    complete catalogue.
+    """
+
+    __tablename__ = "taxonomy_imports"
+    __table_args__ = (
+        # Named distinctly from the single-column index that ``index=True``
+        # creates on ``authority``.
+        Index("ix_taxonomy_imports_authority_started", "authority", "started_at"),
+    )
+
+    # "gbif" | "pow" | "itis" | ... The code that produced the records.
+    authority: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
+    dataset_key: Mapped[str | None] = mapped_column(String(120))
+    dataset_title: Mapped[str | None] = mapped_column(String(300))
+    dataset_version: Mapped[str | None] = mapped_column(String(80))
+    #: SPDX identifier or licence URL exactly as the authority publishes it.
+    licence: Mapped[str | None] = mapped_column(String(200))
+    licence_url: Mapped[str | None] = mapped_column(String(2048))
+    attribution: Mapped[str | None] = mapped_column(Text)
+    source_url: Mapped[str | None] = mapped_column(String(2048))
+
+    #: What was asked for, e.g. {"families": ["Poaceae"], "rank": "SPECIES"}.
+    query: Mapped[dict] = mapped_column(JSONBType, default=dict)
+
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, index=True
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: "running" | "completed" | "failed" | "partial"
+    status: Mapped[str] = mapped_column(String(20), default="running", nullable=False)
+
+    records_seen: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    species_created: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    species_updated: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    species_skipped: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    names_created: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    synonyms_created: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    error_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    errors: Mapped[list] = mapped_column(JSONBType, default=list)
+    notes: Mapped[list] = mapped_column(JSONBType, default=list)
+    triggered_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        GUID(), ForeignKey("users.id", ondelete="SET NULL")
+    )

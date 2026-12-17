@@ -29,6 +29,13 @@ SCHEMA_VERSION = "1.0.0"
 
 def _version_payload(package: KnowledgePackage, version: PackageVersion) -> dict:
     return {
+        # ``package_key`` is the canonical identifier: it matches the database
+        # column, the `meta` table inside the SQLite artefact, and the path
+        # segment accepted by /manifest and /download. The GrowGuide Android
+        # client keys its installed-package records on it.
+        "package_key": package.package_key,
+        # Retained alias. Older clients read `package_id`; both always carry
+        # the same value, so neither can drift from the other.
         "package_id": package.package_key,
         "package_uuid": str(package.id),
         "display_name": package.display_name,

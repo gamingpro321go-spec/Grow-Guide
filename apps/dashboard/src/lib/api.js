@@ -4,6 +4,12 @@
 // The only credential it holds is the signed-in administrator's own session
 // token, obtained from the backend at login.
 
+// In development the Vite proxy forwards /api to the local backend, so the
+// base is empty. In production the dashboard and the API are on different
+// hosts, so VITE_API_BASE_URL must point at the backend. It is a public
+// value by definition -- never put a key in a VITE_* variable.
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
+
 const TOKEN_KEY = 'foundry.token'
 
 export function getToken() {
@@ -39,7 +45,11 @@ async function request(path, { method = 'GET', body, form, headers = {} } = {}) 
 
   let response
   try {
-    response = await fetch(`/api/v1${path}`, { method, headers: finalHeaders, body: payload })
+    response = await fetch(`${API_BASE}/api/v1${path}`, {
+      method,
+      headers: finalHeaders,
+      body: payload,
+    })
   } catch (networkError) {
     throw new ApiError(
       'Cannot reach the Foundry API. Is the backend running on port 8000?',
@@ -110,6 +120,54 @@ export const api = {
   detailedHealth: () => request('/health/detailed'),
   configCheck: () => request('/config/check'),
   storageBuckets: () => request('/storage/buckets'),
+
+  // --- Claims and evidence (Module 1) ------------------------------------
+  claims: (params = {}) => request(`/claims?${new URLSearchParams(params)}`),
+  claim: (id, params = {}) => request(`/claims/${id}?${new URLSearchParams(params)}`),
+  claimReadiness: (id) => request(`/claims/${id}/readiness`),
+  updateClaim: (id, payload) => request(`/claims/${id}`, { method: 'PATCH', body: payload }),
+  evidenceStatistics: () => request('/claims/statistics'),
+  evidenceList: (params = {}) => request(`/evidence?${new URLSearchParams(params)}`),
+  attachEvidence: (claimId, payload) =>
+    request(`/claims/${claimId}/evidence`, { method: 'POST', body: payload }),
+  detachEvidence: (id, payload) =>
+    request(`/evidence/${id}/detach`, { method: 'POST', body: payload }),
+  reviewEvidence: (id, payload) =>
+    request(`/evidence/${id}/review`, { method: 'POST', body: payload }),
+  evidenceEvents: (id) => request(`/evidence/${id}/events`),
+
+  // --- URL intake / ingestion readiness ----------------------------------
+  submitUrls: (sourceId, payload) =>
+    request(`/sources/${sourceId}/urls`, { method: 'POST', body: payload }),
+  ingestionPreview: (sourceId) => request(`/sources/${sourceId}/preview`),
+  registerDocuments: (sourceId, payload = { limit: 500 }) =>
+    request(`/sources/${sourceId}/documents`, { method: 'POST', body: payload }),
+
+  // --- Documents (Milestone 3 surface over the extraction engine) ---------
+  documents: (params = {}) => request(`/documents?${new URLSearchParams(params)}`),
+  document: (id, params = {}) =>
+    request(`/documents/${id}?${new URLSearchParams(params)}`),
+  documentSections: (id, params = {}) =>
+    request(`/documents/${id}/sections?${new URLSearchParams(params)}`),
+  documentStatistics: (params = {}) =>
+    request(`/documents/statistics?${new URLSearchParams(params)}`),
+  ingestDocument: (id, payload = { force: false }) =>
+    request(`/documents/${id}/ingest`, { method: 'POST', body: payload }),
+  reprocessDocument: (id) =>
+    request(`/documents/${id}/reprocess`, { method: 'POST' }),
+  reviewDocument: (id, payload) =>
+    request(`/documents/${id}/review`, { method: 'POST', body: payload }),
+
+  // --- Taxonomy ----------------------------------------------------------
+  species: (params = {}) =>
+    request(`/taxonomy/species?${new URLSearchParams(params)}`),
+  speciesDetail: (id) => request(`/taxonomy/species/${id}`),
+  taxonomyStatistics: () => request('/taxonomy/statistics'),
+  taxonomyImports: (params = {}) =>
+    request(`/taxonomy/imports?${new URLSearchParams(params)}`),
+  taxonomySources: () => request('/taxonomy/sources'),
+  startSpeciesImport: (payload) =>
+    request('/taxonomy/imports', { method: 'POST', body: payload }),
 
   packages: () => request('/packages'),
 }
