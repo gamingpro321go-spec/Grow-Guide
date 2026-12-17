@@ -56,7 +56,7 @@ services:
       # blocks every request and the dashboard looks broken for no visible
       # reason.
       - key: CORS_ORIGINS
-        value: https://grow-guide-mauve.vercel.app
+        value: '["https://grow-guide-mauve.vercel.app"]'
       # True because there is no separate worker service on the free plan.
       - key: JOBS_RUN_INLINE
         value: "true"
