@@ -1,102 +1,219 @@
 # GrowGuide Android integration
 
-The existing `growguide-android` application (Expo / React Native,
-JavaScript, `com.suriya.growguide`) is **not modified by this repository**.
-This document specifies the contract between the two.
+How the farmer-facing Expo app consumes the Foundry knowledge infrastructure.
 
-> Status: the distribution API contract is live and the read endpoints return
-> real data. Package generation is Milestone 5 and the sync client is
-> Milestone 6, so no artefact can be downloaded yet — `/download` returns 404
-> rather than a placeholder.
+**App repository:** `S:\Agri-Guide\growguide-android`
+**Package:** `com.suriya.growguide` · Expo SDK 58 · React Native 0.88.2 · React 19.3.0
+**Relationship:** two independent repositories, joined by an HTTP contract. The app
+is never moved into the Foundry repo and Foundry never imports app code.
 
-## Non-negotiables
+---
 
-1. The app **never** connects to PostgreSQL.
-2. No administrative API key, database credential or signing private key is
-   shipped in the APK. The app carries only the **public** verification key.
-3. The app never writes to the Foundry; the distribution API is read-only
-   except for `POST /sync/acknowledge`.
-4. The existing Claude/Gemini provider abstraction stays independent of the
-   knowledge synchronisation engine. Package sync must not depend on it, and it
-   must not depend on package sync.
+## What was integrated
 
-## Endpoints
+The app already did one thing well: a grower brings their own Claude or Gemini
+API key and asks questions online. That is untouched. What it could not do was
+work **offline**, and that is what this integration adds.
 
-| Method | Path | Purpose |
-|---|---|---|
-| GET | `/api/v1/packages` | packages with a published version |
-| GET | `/api/v1/packages/latest` | latest published version per package |
-| GET | `/api/v1/packages/{id}/manifest` | signed manifest |
-| GET | `/api/v1/packages/{id}/download` | SQLite artefact |
-| GET | `/api/v1/sync/changes` | incremental change feed |
-| POST | `/api/v1/sync/acknowledge` | report an applied package version |
+| Added | File |
+|---|---|
+| Package install / verify / query engine | `src/knowledge.js` |
+| Offline search and pack management UI | `src/screens/Knowledge.js` |
+| Navigation wiring (overlay, like Tools/Settings) | `App.js` |
+| Entry point from Profile | `src/screens/Profile.js` |
 
-## Manifest
+Nothing was renamed, no framework was migrated, no screen was rewritten. The
+knowledge screen is an **overlay**, reached from Profile, so it takes none of the
+five tab slots a thumb can reach.
 
-```json
-{
-  "package_id": "tn-agriculture",
-  "display_name": "Tamil Nadu Agriculture",
-  "version": "1.4.0",
-  "schema_version": "1.0.0",
-  "language": "ta",
-  "region": "Tamil Nadu, India",
-  "category": "agriculture",
-  "created_at": "2026-03-01T06:12:00Z",
-  "published_at": "2026-03-01T07:00:00Z",
-  "record_count": 4812,
-  "claim_count": 19344,
-  "byte_size": 11534336,
-  "checksum_sha256": "…",
-  "signature": "…",
-  "signature_algorithm": "ed25519",
-  "signing_key_id": "foundry-2026-01",
-  "compatibility": { "min_app_version": "1.3.0", "schema_version": "1.0.0" },
-  "source_manifest": { "…": "per-source attribution" },
-  "licence_manifest": { "…": "per-source licence terms" },
-  "download_url": "/api/v1/packages/tn-agriculture/download"
-}
+New native dependencies, installed with `npx expo install` so versions match the SDK:
+
+```
+expo-sqlite      ~58.0.19   reads the package database
+expo-file-system ~58.0.18   downloads it and computes its SHA-256
 ```
 
-`source_manifest` and `licence_manifest` ship with every package so each claim
-remains traceable to its origin on the device, offline.
+> These are native modules. Expo Go does not include them, so the app now needs a
+> development build (`npx expo run:android`) or an EAS build. That is a real
+> consequence of offline support, not an optional step.
 
-## Planned packages
+---
 
-`core.sqlite`, `english.sqlite`, `tamil.sqlite`, `tn-agriculture.sqlite`,
-`coconut-knowledge.sqlite`, `livestock-knowledge.sqlite`.
+## The contract
 
-## Install sequence the app must follow
+Four read-only endpoints. **No authentication**, by design: a published package
+contains only redistributable, human-approved content, and an APK must never
+carry an administrative credential.
 
-1. `GET /packages/latest`; compare `version` against the installed version.
-2. If newer, check `compatibility.min_app_version` and `schema_version` against
-   the build. **Stop** if incompatible — never install a package the app cannot
-   read.
-3. Download to **temporary** storage, not over the active database.
-4. Verify the SHA-256 checksum. Mismatch → discard.
-5. Verify the signature against the public key in the build. Failure → discard
-   and report. An unverified package is never installed, whatever the checksum.
-6. Open the SQLite file read-only and run integrity checks:
-   `PRAGMA integrity_check`, expected tables present, `schema_version` row
-   matches the manifest, FTS5 index queryable.
-7. **Atomically activate**: move the verified file into place in one operation
-   and switch the active handle. Never mutate the live database in place.
-8. Retain the previous version for rollback until the new one has served at
-   least one successful query.
-9. `POST /sync/acknowledge` with the applied version.
-10. On any post-activation failure, roll back to the retained version.
+| Endpoint | Returns |
+|---|---|
+| `GET /api/v1/packages` | Catalogue of published packages with version, size, checksum, download URL |
+| `GET /api/v1/packages/{key}/manifest` | Full manifest: counts, source manifest, licence manifest, compatibility |
+| `GET /api/v1/packages/{key}/versions` | Version history, so the app knows what it can roll back to |
+| `GET /api/v1/packages/{key}/download` | The SQLite file itself |
 
-## Offline search
+The download response carries the integrity data in headers so a client can verify
+without a second request:
 
-Packages ship SQLite FTS5 so the app searches locally with no network. Expo
-SQLite is appropriate; a native module should be introduced only where Expo
-genuinely cannot do the job, preserving the existing architecture.
+```
+Content-Type:              application/vnd.sqlite3
+X-Package-Version:         1.0.0
+X-Package-Schema-Version:  1.0.0
+X-Checksum-SHA256:         <sha256 of the body>
+Cache-Control:             public, max-age=86400, immutable
+```
 
-## Integration tests to write in Milestone 6
+A published version is immutable — republishing the same version number is refused
+by the server — so the response may be cached hard. A new version is a new
+version string, which the catalogue surfaces as `updateAvailable`.
 
-- package download and checksum verification;
-- signature verification, including a deliberately corrupted signature;
-- schema-compatibility refusal;
-- installation into temporary storage then atomic activation;
-- rollback after a simulated post-activation failure;
-- full-text search in airplane mode.
+### Server address
+
+There is no single hosted Foundry instance, so the app asks for one. It is stored
+with `AsyncStorage` (plain app storage), **not** SecureStore: a base URL is not a
+secret. Set it in **Profile → Offline knowledge → Knowledge packs → Knowledge server**.
+
+---
+
+## Install flow, and why it is ordered this way
+
+```
+download to <key>.incoming.sqlite    never under the live name
+  ↓
+compare byte size to the manifest    cheap check first
+  ↓
+verify SHA-256 (file.digest)         rejects a truncated download
+  ↓
+open it and read package_meta        a valid checksum can still be unreadable
+  ↓
+check schema major version           refuse a package this build cannot parse
+  ↓
+move live file → <key>.previous      the rollback copy
+  ↓
+move incoming → <key>.sqlite         atomic swap
+  ↓
+record in the installed registry
+```
+
+A failure at **any** step leaves the previously installed package exactly where it
+was. On a mobile connection a half-finished download is the normal case, not the
+exception, and installing one would leave a grower with a corrupt database and no
+route back.
+
+`rollback(key)` restores `<key>.previous.sqlite`. It exists because a package can
+install perfectly and still be wrong — no checksum detects bad content.
+
+---
+
+## Reading a package offline
+
+Once installed, **nothing touches the network**. No API key, no credit, no signal.
+
+```js
+import { search, documentSections, offlineSummary } from './src/knowledge';
+
+const hits = await search('potassium', { language: 'ta', limit: 20 });
+// → [{ title, text, sectionPath, pageNumber, table,
+//      sourceName, licence, attribution, isVerified, categories }]
+```
+
+Full-text search uses FTS5 with the `unicode61 remove_diacritics 2` tokenizer.
+That matters: the default tokenizer does not segment Indic scripts, so Tamil
+search would silently return nothing. Each query word becomes a prefix term, so
+partial typing matches.
+
+### Provenance is not optional
+
+Every result carries `sourceName`, `licence`, `attribution` and `isVerified`. The
+UI shows a **Reviewed** / **Unreviewed** badge on the result itself rather than
+behind a tap, and an unreviewed record gets an explicit warning to confirm with a
+local agricultural officer. An agricultural recommendation without its source is
+not something anyone should act on.
+
+---
+
+## Package schema (v1.0.0)
+
+The package schema is deliberately **not** the Foundry schema. Foundry's 43 tables
+carry workflow state — jobs, permissions, audit, revisions — that a phone has no
+use for. A package carries published knowledge plus provenance:
+
+```
+package_meta    identity, version, counts, licences
+sources         name, organisation, licence, licence_url, attribution
+documents       title, url, language, verification_status, reviewed_at
+sections        ordinal, kind, heading_level, page_number, section_path, text, table_data
+categories      multi-label agricultural categories with confidence
+species         scientific name, rank, family, genus, verification_status
+species_names   vernacular names by language — how a grower actually searches
+claims          atomic claims WITH their applicability conditions
+relationships   knowledge-graph edges
+translations    original text alongside the translation, with its status
+images          metadata and attribution only; binaries are never shipped
+search          FTS5 contentless index
+search_map      FTS rowid → record
+```
+
+Two design points worth keeping:
+
+- **Tables keep their grid** in `sections.table_data` as `{headers, rows}`. A dose
+  schedule flattened into prose loses the value-to-header pairing that makes it
+  usable, and the app renders it back as a grid.
+- **Claims keep their conditions** (crop, variety, region, season, growth stage,
+  soil). Two claims that differ on any of these are differently scoped, not
+  contradictory, and both ship.
+
+---
+
+## Security
+
+- **No Supabase credential, service-role key, or database password exists anywhere
+  in the app.** The app's only secret is the grower's own AI API key, which
+  predates this work and stays in SecureStore.
+- The storage bucket stays private. Bytes are streamed through the API, so
+  unpublishing a version actually stops serving it rather than hoping nobody kept
+  a bucket URL.
+- Packages are read-only on device. User state lives in the app's own storage, so
+  a package can be replaced wholesale on update.
+- The app never connects to PostgreSQL.
+
+---
+
+## Status
+
+| Capability | State |
+|---|---|
+| Catalogue, manifest, versions, download endpoints | **Working**, tested |
+| Build → publish → download → verify → open → query | **Working**, tested end to end |
+| SHA-256 integrity, truncation rejection | **Working**, tested |
+| Version history and rollback | **Working**, tested server-side |
+| `src/knowledge.js` install/search/rollback engine | **Written, lints clean, NOT yet run on a device** |
+| `src/screens/Knowledge.js` UI | **Written, lints clean, NOT yet run on a device** |
+| Tamil + English offline search | **Working** in the package (proven by server-side FTS tests) |
+
+### What is not yet verified
+
+The Android code has **not been executed**. It needs a development build on a
+device or emulator, which this environment has no Android toolchain for. Until
+somebody runs it, treat `src/knowledge.js` and `src/screens/Knowledge.js` as
+written-and-linted, not proven.
+
+To verify:
+
+```powershell
+cd S:\Agri-Guide\growguide-android
+npx expo run:android          # development build; Expo Go cannot load expo-sqlite
+# then: Profile -> Offline knowledge -> set the server address -> Check the server
+```
+
+Acceptance checks to run on the device, in order:
+
+1. Set the server address; **Check the server** lists the published packs.
+2. Install one; the progress shows `downloading` then `verifying`.
+3. Turn on flight mode. Search still returns results.
+4. Search in Tamil; results come back.
+5. Tap a result; the source, licence and Reviewed/Unreviewed badge are shown.
+6. Publish `1.1.0` on the server; the pack shows **Update**.
+7. Install it, then **Go back to previous version**; `1.0.0` returns.
+8. Corrupt a download (stop mid-transfer); the install is refused and the previous
+   pack still works.
