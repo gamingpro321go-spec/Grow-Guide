@@ -330,8 +330,14 @@ class TestJobsAndOverview:
         assert modules["website-collector"]["state"] == "available"
         assert modules["packages"]["state"] == "planned"
         assert modules["packages"]["milestone"] == 5
-        # Every navigation entry must declare a state so no screen invents data.
-        assert len(modules) == 24
+        # Every module must declare a state so no screen invents data. Asserted
+        # as a property rather than a count: the inventory grows as modules are
+        # built, and a magic number would just need bumping each time.
+        assert len(modules) >= 24
+        assert all(
+            m["state"] in {"available", "in_progress", "planned"} for m in modules.values()
+        )
+        assert all(m["detail"] and m["milestone"] for m in modules.values())
 
     def test_audit_log_endpoint(
         self,

@@ -121,6 +121,17 @@ export const api = {
   configCheck: () => request('/config/check'),
   storageBuckets: () => request('/storage/buckets'),
 
+  // --- Durable job queue --------------------------------------------------
+  queueJobs: (params = {}) => request(`/jobs-queue?${new URLSearchParams(params)}`),
+  queueJob: (id) => request(`/jobs-queue/${id}`),
+  queueStatistics: () => request('/jobs-queue/statistics'),
+  queueWorkers: () => request('/jobs-queue/workers'),
+  enqueueJob: (payload) => request('/jobs-queue', { method: 'POST', body: payload }),
+  cancelQueueJob: (id, payload) =>
+    request(`/jobs-queue/${id}/cancel`, { method: 'POST', body: payload }),
+  retryQueueJob: (id) => request(`/jobs-queue/${id}/retry`, { method: 'POST' }),
+  sweepQueue: () => request('/jobs-queue/maintenance/sweep', { method: 'POST' }),
+
   // --- Claims and evidence (Module 1) ------------------------------------
   claims: (params = {}) => request(`/claims?${new URLSearchParams(params)}`),
   claim: (id, params = {}) => request(`/claims/${id}?${new URLSearchParams(params)}`),

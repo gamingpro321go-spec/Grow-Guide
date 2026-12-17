@@ -14,6 +14,7 @@ export const NAV_SECTIONS = [
       { to: '/sources', label: 'Data Sources', key: 'data-sources' },
       { to: '/collector', label: 'Website Collector', key: 'website-collector' },
       { to: '/jobs', label: 'Ingestion Jobs', key: 'ingestion-jobs' },
+      { to: '/job-queue', label: 'Job Queue', key: 'job-queue' },
       { to: '/documents', label: 'Documents', key: 'documents' },
     ],
   },

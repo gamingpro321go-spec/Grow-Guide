@@ -77,6 +77,16 @@ MODULES: tuple[ModuleStatus, ...] = (
         detail="Job history with full structured discovery reports.",
     ),
     ModuleStatus(
+        key="job-queue",
+        milestone=3,
+        label="Job Queue",
+        state="available",
+        detail=(
+            "PostgreSQL-backed durable queue with lease recovery: a job whose "
+            "worker is killed returns to the queue and is finished by another."
+        ),
+    ),
+    ModuleStatus(
         key="documents",
         label="Documents",
         milestone=3,

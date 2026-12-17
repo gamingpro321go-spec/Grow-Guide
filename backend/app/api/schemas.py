@@ -15,6 +15,7 @@ from app.database.models.enums import (
     EvidenceClass,
     EvidenceStance,
     EvidenceStrength,
+    JobState,
     JobStatus,
     JobType,
     KnowledgeCategory,
@@ -23,6 +24,7 @@ from app.database.models.enums import (
     RiskLevel,
     UserRole,
     VerificationStatus,
+    WorkerState,
 )
 
 
@@ -923,6 +925,119 @@ class EvidenceStatisticsResponse(BaseModel):
     awaiting_review: int = 0
     open_conflicts: int = 0
     claims_without_evidence: int = 0
+
+
+# --- Job queue and workers ------------------------------------------------
+
+
+class JobRecordRead(ORMModel):
+    id: uuid.UUID
+    queue: str
+    task: str
+    payload: dict[str, Any] = Field(default_factory=dict)
+    state: JobState
+    priority: int
+    attempts: int
+    max_attempts: int
+    scheduled_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    locked_by: str | None = None
+    heartbeat_at: datetime | None = None
+    lease_expires_at: datetime | None = None
+    timeout_seconds: int
+    progress_percent: float = 0.0
+    progress_message: str | None = None
+    result: dict[str, Any] = Field(default_factory=dict)
+    error: str | None = None
+    # Full traceback. Returned to administrators only.
+    error_detail: str | None = None
+    dead_lettered_at: datetime | None = None
+    cancel_requested: bool = False
+    cancel_reason: str | None = None
+    dedupe_key: str | None = None
+    source_id: uuid.UUID | None = None
+    document_id: uuid.UUID | None = None
+    ingestion_job_id: uuid.UUID | None = None
+    parent_job_id: uuid.UUID | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class JobEventRead(ORMModel):
+    id: uuid.UUID
+    created_at: datetime
+    action: str
+    worker: str | None = None
+    attempt: int | None = None
+    message: str | None = None
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class JobDetailRead(JobRecordRead):
+    events: list[JobEventRead] = Field(default_factory=list)
+
+
+class JobListResponse(BaseModel):
+    items: list[JobRecordRead]
+    total: int
+    limit: int
+    offset: int
+
+
+class JobQueueStatsResponse(BaseModel):
+    by_state: dict[str, int] = Field(default_factory=dict)
+    by_queue: dict[str, int] = Field(default_factory=dict)
+    ready_now: int = 0
+    running: int = 0
+    dead_lettered: int = 0
+    #: How long the oldest ready job has been waiting. The clearest single
+    #: signal that no worker is consuming the queue.
+    oldest_ready_age_seconds: float | None = None
+    workers_alive: int = 0
+    workers_lost: int = 0
+    registered_tasks: list[str] = Field(default_factory=list)
+
+
+class WorkerRead(ORMModel):
+    id: uuid.UUID
+    name: str
+    hostname: str | None = None
+    pid: int | None = None
+    queues: list[Any] = Field(default_factory=list)
+    concurrency: int = 1
+    state: WorkerState
+    started_at: datetime
+    last_heartbeat_at: datetime | None = None
+    stopped_at: datetime | None = None
+    jobs_processed: int = 0
+    jobs_failed: int = 0
+    current_job_id: uuid.UUID | None = None
+    version: str | None = None
+    #: Derived from the heartbeat, not the stored state: a crashed worker
+    #: never gets the chance to update its own row.
+    seconds_since_heartbeat: float | None = None
+    is_alive: bool = False
+
+
+class WorkerListResponse(BaseModel):
+    items: list[WorkerRead]
+    total: int
+
+
+class JobEnqueueRequest(BaseModel):
+    task: str = Field(max_length=120)
+    payload: dict[str, Any] = Field(default_factory=dict)
+    queue: str = Field(default="default", max_length=60)
+    priority: int = Field(default=100, ge=0, le=1000)
+    max_attempts: int = Field(default=3, ge=1, le=20)
+    timeout_seconds: int = Field(default=1800, ge=10, le=86_400)
+    delay_seconds: int = Field(default=0, ge=0, le=86_400)
+    dedupe_key: str | None = Field(default=None, max_length=300)
+
+
+class JobCancelRequest(BaseModel):
+    reason: str = Field(min_length=3, max_length=4000)
 
 
 # --- Overview -------------------------------------------------------------
