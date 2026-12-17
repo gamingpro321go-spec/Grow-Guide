@@ -1,0 +1,138 @@
+# Completion progress
+
+Persistent checkpoint. Updated after each milestone so a later session resumes
+instead of rebuilding.
+
+## Verified baseline (start of this session)
+
+| Metric | Value |
+|---|---|
+| Branch / HEAD | `feat/knowledge-platform` / `ed5520f` |
+| Remote | `gamingpro321go-spec/Grow-Guide` (verified, unchanged) |
+| Backend tests | 952 passing, exit 0 |
+| API routes | 95 |
+| DB tables | 50, zero ORM drift |
+| Migration head | `56d4db9c984a` (applied == head) |
+| Dashboard pages | 19 |
+| Ruff | clean |
+| Backup | verified, 146 rows |
+
+## Zero-cost dependency assessment
+
+Run before building anything, per the financial constraint.
+
+| Need | Free resource used | Limitation | Fallback when unavailable |
+|---|---|---|---|
+| Database | Existing Supabase PostgreSQL 17.12 | free tier; pauses when idle | app reports DB unreachable via `/health/ready` |
+| Object storage | Existing Supabase buckets (private) | free tier quota | upload refused with a clear error |
+| Graph | PostgreSQL relational tables | none — no graph DB introduced | n/a |
+| Search | PostgreSQL full-text (`postgres_fts`) | no semantic vectors without an extension | lexical search, which is already live |
+| **LLM** | **Ollama on localhost:11434** — `llama3.2:3.2B`, `phi3:3.8B`, `tinyllama:1B`, all already installed | **local only; NOT reachable from Render** | deterministic retrieval + evidence summary, never a fabricated answer |
+| OCR | Tesseract (in the backend image) | engine present, binding optional | documents routed to human review, never silently emptied |
+| Image processing | Pillow + imagehash (open source) | no pretrained classifier bundled | perceptual hashing, dedupe, metadata, human review |
+| Jobs | PostgreSQL-backed queue | Render free web service **sleeps when idle** | jobs persist; bounded in-process consumer drains on request/startup |
+| CI | GitHub Actions free quota | minutes cap | local `pytest` + `ruff` remain the gate |
+
+**No paid dependency is introduced anywhere.** Nothing requires a purchased key.
+
+## Module status
+
+| # | Module | State |
+|---|---|---|
+| 0 | Baseline + backup | **done** |
+| 1 | Knowledge graph | **done** |
+| 2 | AI intelligence (local-first) | in progress |
+| 3 | Image intelligence | pending |
+| 4 | Research intelligence | pending |
+| 5 | Admin / users / roles | pending |
+| 6 | Dashboard completion | pending |
+| 7 | Main-app integration | pending |
+| 8 | Free worker execution model | pending |
+
+## Log
+
+- **Baseline verified**: all reported figures independently re-measured and
+  confirmed; backup taken and verified before any change.
+- **Ollama discovered running locally** with three installed models. This moves
+  the AI module from "blocked on a paid key" to buildable, with the explicit
+  caveat that the production host cannot reach it and must degrade to
+  deterministic retrieval.
+
+## Module One -- Agricultural knowledge graph (complete)
+
+| Metric | Before | After |
+|---|---|---|
+| Backend tests | 952 | **1029** (exit 0) |
+| API routes | 95 | **110** |
+| DB tables | 50 | **54** |
+| Migration head | `56d4db9c984a` | `d613dfcfb09a` (applied == head, zero drift) |
+| Dashboard pages | 19 | **20** |
+
+### What was built
+
+- `backend/app/database/models/graph.py` -- `GraphEntity`, `GraphRelationship`,
+  `GraphEvent`. Relational, inside the existing PostgreSQL database: no graph
+  engine was introduced, so there is nothing new to pay for and the graph stays
+  in the same transaction and the same backup as the knowledge it describes.
+- `backend/app/knowledge/graph.py` -- normalisation, upsert/dedupe, merge,
+  review, relationships with mandatory provenance, retirement, traversal,
+  contradiction detection and statistics.
+- `backend/app/api/v1/graph.py` -- 13 endpoints, reviewer-gated for writes.
+- `apps/dashboard/src/pages/KnowledgeGraph.jsx` -- the explorer: search,
+  entity detail, an SVG neighbourhood diagram, provenance table, merge, review,
+  contradictions and composition breakdowns.
+- `tests/knowledge/test_graph_service.py` (48) and
+  `tests/integration/test_graph_api.py` (29).
+
+### Decisions worth remembering
+
+- **An edge is a claim about the world, so it is evidence-bearing.** A
+  relationship without a claim, evidence record or source document is refused.
+  `unattributed_relationships` is reported on the dashboard so a regression
+  shows up instead of passing silently.
+- **Contradictions are detected, never resolved.** Two edges conflict only when
+  they share a subject, a relationship type *and* the same qualifiers. Differing
+  region, season or growth stage means differently scoped knowledge and both are
+  kept -- silently preferring one would be the most damaging thing this module
+  could do to a farmer.
+- **Nothing is deleted.** Merged entities keep their row with `merged_into_id`
+  set so old references resolve; retired relationships keep their row and the
+  reason.
+- **Machine extraction is not verification.** An entity or edge created by `ai`,
+  `rules` or `import` starts `machine_extracted`; only a recorded human decision
+  reaches `human_reviewed`/`expert_verified`. Model confidence is stored but is
+  diagnostic only.
+- **No seeded data.** The explorer renders an honest empty state. Supabase
+  currently holds zero sources and zero documents, which is correct while TNAU
+  is discovery-only.
+
+### Bugs this module's tests caught
+
+1. **Tamil names were being destroyed.** `[^\w\s-]` looks like a reasonable
+   punctuation strip, but `\w` does not match Tamil vowel signs (`Mc`) or the
+   virama (`Mn`), so `நெல்` normalised to `ந ல`. Replaced with a Unicode
+   category filter that drops only punctuation and symbols, keeping marks.
+2. **Migration portability.** Autogenerate emitted `sa.text('now()')` four
+   times, which is a syntax error on SQLite. Patched to `sa.func.now()`; the
+   existing guard test covers it.
+3. **A fragile condition filter** in entity search inspected rendered SQL
+   strings to separate filters from the text match. Restructured so the alias
+   pass reuses the real filter list.
+4. **Doubled whitespace in display names.** `strip()` left `"Oryza  sativa"` as
+   the stored label. Added `tidy_name` for the display form, separate from the
+   dedupe key.
+
+### Verification performed
+
+- `pytest`: **1029 passed, exit 0**. `ruff check .`: clean.
+- Migration `d613dfcfb09a` applied to live Supabase; 54 tables, **zero ORM
+  drift**.
+- Dashboard `vite build`: clean, 58 modules. Bundle scanned for secrets: the
+  only match is the field name `supabase_secret_key_configured`, a boolean
+  flag, not a value.
+- **PostgreSQL compatibility smoke, executed inside a transaction and rolled
+  back** so no data was fabricated: dedupe, Tamil alias round-trip, JSONB
+  identifiers, two-hop traversal, contradiction detection, and the
+  differently-scoped case all behaved as on SQLite. Verified afterwards that
+  the live tables were still empty.
+

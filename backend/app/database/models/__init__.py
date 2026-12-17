@@ -24,6 +24,7 @@ from app.database.models.enums import (
     CollectionScope,
     DocumentStatus,
     DuplicateMethod,
+    EntityType,
     EvidenceClass,
     EvidenceStance,
     EvidenceStrength,
@@ -34,6 +35,7 @@ from app.database.models.enums import (
     PackageStatus,
     PageDiscoveryStatus,
     PermissionStatus,
+    RelationshipType,
     ReviewState,
     RiskLevel,
     TranslationStatus,
@@ -42,6 +44,7 @@ from app.database.models.enums import (
     WorkerState,
 )
 from app.database.models.evidence import ClaimRevision, EvidenceEvent, EvidenceRecord
+from app.database.models.graph import GraphEntity, GraphEvent, GraphRelationship
 from app.database.models.jobs import BackgroundJob, JobEvent, WorkerRegistration
 from app.database.models.knowledge import (
     KnowledgeClaim,
@@ -144,6 +147,11 @@ __all__ = [
     "CollectionScope",
     "DocumentStatus",
     "DuplicateMethod",
+    "EntityType",
+    "RelationshipType",
+    "GraphEntity",
+    "GraphRelationship",
+    "GraphEvent",
     "EvidenceClass",
     "EvidenceStance",
     "EvidenceStrength",

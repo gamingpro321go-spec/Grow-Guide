@@ -60,6 +60,108 @@ class KnowledgeCategory(str, enum.Enum):
     OTHER = "other"
 
 
+class EntityType(str, enum.Enum):
+    """What a knowledge-graph node represents.
+
+    Generic on purpose: a new agricultural domain adds a member here rather
+    than a new table, so the graph can grow without a migration per concept.
+    """
+
+    # --- plants and taxonomy
+    CROP = "crop"
+    CROP_VARIETY = "crop_variety"
+    SPECIES = "species"
+    WEED = "weed"
+    TREE = "tree"
+    MEDICINAL_PLANT = "medicinal_plant"
+
+    # --- soil, water, climate
+    SOIL_TYPE = "soil_type"
+    SOIL_PROPERTY = "soil_property"
+    NUTRIENT = "nutrient"
+    FERTILIZER = "fertilizer"
+    ORGANIC_AMENDMENT = "organic_amendment"
+    IRRIGATION_METHOD = "irrigation_method"
+    WATER_REQUIREMENT = "water_requirement"
+    CLIMATE_CONDITION = "climate_condition"
+    WEATHER_CONDITION = "weather_condition"
+
+    # --- plant health
+    DISEASE = "disease"
+    PEST = "pest"
+    PATHOGEN = "pathogen"
+    MICROORGANISM = "microorganism"
+    SYMPTOM = "symptom"
+    TREATMENT = "treatment"
+    PREVENTIVE_MEASURE = "preventive_measure"
+
+    # --- practice
+    CULTIVATION_METHOD = "cultivation_method"
+    AGRICULTURAL_PRACTICE = "agricultural_practice"
+    GROWTH_STAGE = "growth_stage"
+    EQUIPMENT = "equipment"
+
+    # --- animals
+    LIVESTOCK = "livestock"
+    POULTRY = "poultry"
+    AQUATIC_ORGANISM = "aquatic_organism"
+
+    # --- context and provenance
+    REGION = "region"
+    INSTITUTION = "institution"
+    RESEARCH_PAPER = "research_paper"
+    RESEARCH_STUDY = "research_study"
+    DOCUMENT = "document"
+    CLAIM = "claim"
+    EVIDENCE = "evidence"
+    SCHEME = "scheme"
+    OTHER = "other"
+
+
+class RelationshipType(str, enum.Enum):
+    """A typed edge. The vocabulary is closed so traversal stays predictable."""
+
+    BELONGS_TO_SPECIES = "belongs_to_species"
+    BELONGS_TO_TAXONOMY = "belongs_to_taxonomy"
+    IS_VARIETY_OF = "is_variety_of"
+    GROWS_IN_SOIL = "grows_in_soil"
+    REQUIRES_NUTRIENT = "requires_nutrient"
+    REQUIRES_CLIMATE = "requires_climate"
+    REQUIRES_WATER = "requires_water"
+    AFFECTED_BY_PEST = "affected_by_pest"
+    AFFECTED_BY_DISEASE = "affected_by_disease"
+    CAUSED_BY_ORGANISM = "caused_by_organism"
+    HOSTS_PATHOGEN = "hosts_pathogen"
+    CAUSES_SYMPTOM = "causes_symptom"
+    DEFICIENCY_CAUSES_SYMPTOM = "deficiency_causes_symptom"
+    TREATED_BY = "treated_by"
+    TREATMENT_ADDRESSES = "treatment_addresses"
+    PREVENTED_BY = "prevented_by"
+    HAS_GROWTH_STAGE = "has_growth_stage"
+    CULTIVATED_BY = "cultivated_by"
+    USES_EQUIPMENT = "uses_equipment"
+    SUITABLE_FOR_REGION = "suitable_for_region"
+    FEEDS_ON = "feeds_on"
+    SUPPORTED_BY_EVIDENCE = "supported_by_evidence"
+    CONTRADICTED_BY_EVIDENCE = "contradicted_by_evidence"
+    EXTRACTED_FROM_DOCUMENT = "extracted_from_document"
+    PUBLISHED_BY = "published_by"
+    STUDIES = "studies"
+    RELATED_TO = "related_to"
+
+    @classmethod
+    def numeric_conflict_candidates(cls) -> frozenset[RelationshipType]:
+        """Edge types where two sources commonly disagree on a value."""
+        return frozenset(
+            {
+                cls.REQUIRES_NUTRIENT,
+                cls.REQUIRES_WATER,
+                cls.REQUIRES_CLIMATE,
+                cls.GROWS_IN_SOIL,
+            }
+        )
+
+
 class JobState(str, enum.Enum):
     """Lifecycle of a durable background job.
 

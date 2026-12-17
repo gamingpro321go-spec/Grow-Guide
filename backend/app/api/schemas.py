@@ -12,6 +12,7 @@ from app.collectors.urls import InvalidUrlError, normalise_url
 from app.database.models.enums import (
     CollectionScope,
     DocumentStatus,
+    EntityType,
     EvidenceClass,
     EvidenceStance,
     EvidenceStrength,
@@ -21,6 +22,7 @@ from app.database.models.enums import (
     KnowledgeCategory,
     PageDiscoveryStatus,
     PermissionStatus,
+    RelationshipType,
     RiskLevel,
     UserRole,
     VerificationStatus,
@@ -1056,6 +1058,8 @@ class OverviewCounts(BaseModel):
     crops: int
     diseases: int
     pests: int
+    graph_entities: int
+    graph_relationships: int
     knowledge_records: int
     knowledge_claims: int
     approved_claims: int
@@ -1122,3 +1126,199 @@ class AuditListResponse(BaseModel):
 
 
 TokenResponse.model_rebuild()
+
+
+# --- Knowledge graph ------------------------------------------------------
+
+
+class GraphEntityRead(ORMModel):
+    id: uuid.UUID
+    entity_type: EntityType
+    name: str
+    normalised_name: str
+    aliases: list[str] = Field(default_factory=list)
+    scientific_name: str | None = None
+    description: str | None = None
+    subject_type: str | None = None
+    subject_id: uuid.UUID | None = None
+    attributes: dict[str, Any] = Field(default_factory=dict)
+    external_ids: dict[str, Any] = Field(default_factory=dict)
+    verification_status: VerificationStatus
+    created_method: str
+    source_id: uuid.UUID | None = None
+    reviewed_at: datetime | None = None
+    merged_into_id: uuid.UUID | None = None
+    is_active: bool
+    revision: int
+    created_at: datetime
+    # Filled by the router; the ORM does not store a degree counter because it
+    # would need invalidating on every edge write.
+    relationship_count: int = 0
+
+
+class GraphEntityListResponse(BaseModel):
+    items: list[GraphEntityRead]
+    total: int
+    limit: int
+    offset: int
+
+
+class GraphEntityCreateRequest(BaseModel):
+    entity_type: EntityType
+    name: str = Field(min_length=1, max_length=300)
+    aliases: list[str] = Field(default_factory=list, max_length=50)
+    scientific_name: str | None = Field(default=None, max_length=300)
+    description: str | None = Field(default=None, max_length=5000)
+    subject_type: str | None = Field(default=None, max_length=60)
+    subject_id: uuid.UUID | None = None
+    attributes: dict[str, Any] = Field(default_factory=dict)
+    external_ids: dict[str, Any] = Field(default_factory=dict)
+    source_id: uuid.UUID | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _name_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("An entity name cannot be blank.")
+        return value.strip()
+
+
+class GraphEntityMergeRequest(BaseModel):
+    """Fold ``merge_entity_id`` into the entity being addressed."""
+
+    merge_entity_id: uuid.UUID
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class GraphReviewRequest(BaseModel):
+    verified: bool
+    expert: bool = False
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class GraphRelationshipRead(ORMModel):
+    id: uuid.UUID
+    subject_entity_id: uuid.UUID
+    relationship_type: RelationshipType
+    object_entity_id: uuid.UUID
+    qualifiers: dict[str, Any] = Field(default_factory=dict)
+    attributes: dict[str, Any] = Field(default_factory=dict)
+    claim_id: uuid.UUID | None = None
+    evidence_id: uuid.UUID | None = None
+    source_id: uuid.UUID | None = None
+    source_document_id: uuid.UUID | None = None
+    # Model confidence when extracted automatically. Diagnostic only; it is
+    # never treated as verification.
+    confidence: float | None = None
+    created_method: str
+    verification_status: VerificationStatus
+    reviewed_at: datetime | None = None
+    review_notes: str | None = None
+    is_active: bool
+    retired_reason: str | None = None
+    created_at: datetime
+    subject_name: str | None = None
+    object_name: str | None = None
+
+
+class GraphRelationshipListResponse(BaseModel):
+    items: list[GraphRelationshipRead]
+    total: int
+    limit: int
+    offset: int
+
+
+class GraphRelationshipCreateRequest(BaseModel):
+    subject_entity_id: uuid.UUID
+    relationship_type: RelationshipType
+    object_entity_id: uuid.UUID
+    qualifiers: dict[str, Any] = Field(default_factory=dict)
+    attributes: dict[str, Any] = Field(default_factory=dict)
+    claim_id: uuid.UUID | None = None
+    evidence_id: uuid.UUID | None = None
+    source_id: uuid.UUID | None = None
+    source_document_id: uuid.UUID | None = None
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
+class GraphRetireRequest(BaseModel):
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class GraphNode(BaseModel):
+    id: str
+    entity_type: str
+    name: str
+    depth: int
+    verification_status: str
+
+
+class GraphEdge(BaseModel):
+    id: str
+    from_id: str = Field(validation_alias="from", serialization_alias="from_id")
+    to_id: str = Field(validation_alias="to", serialization_alias="to_id")
+    relationship_type: str
+    verification_status: str
+    confidence: float | None = None
+    qualifiers: dict[str, Any] = Field(default_factory=dict)
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class GraphTraversalResponse(BaseModel):
+    root_id: str
+    nodes: list[GraphNode]
+    edges: list[GraphEdge]
+    # True when the node budget was hit; the dashboard says so rather than
+    # presenting a partial graph as complete.
+    truncated: bool
+    depth: int
+
+
+class GraphConflictRead(BaseModel):
+    left_relationship_id: str
+    right_relationship_id: str
+    relationship_type: str
+    subject_name: str
+    reason: str
+    left_value: Any = None
+    right_value: Any = None
+    shared_qualifiers: dict[str, Any] = Field(default_factory=dict)
+
+
+class GraphConflictListResponse(BaseModel):
+    items: list[GraphConflictRead]
+    total: int
+
+
+class GraphEventRead(ORMModel):
+    id: uuid.UUID
+    created_at: datetime
+    target_type: str
+    target_id: uuid.UUID
+    action: str
+    actor_label: str | None = None
+    message: str | None = None
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class GraphStatisticsResponse(BaseModel):
+    entities: int
+    relationships: int
+    merged_entities: int
+    retired_relationships: int
+    by_entity_type: dict[str, int] = Field(default_factory=dict)
+    by_relationship_type: dict[str, int] = Field(default_factory=dict)
+    by_verification_status: dict[str, int] = Field(default_factory=dict)
+    awaiting_review: int
+    # Should always be zero: the service refuses an edge without provenance.
+    # Surfaced so a regression is visible instead of silent.
+    unattributed_relationships: int
+
+
+class GraphVocabularyResponse(BaseModel):
+    """The types the graph accepts, so the dashboard never hard-codes them."""
+
+    entity_types: list[str]
+    relationship_types: list[str]
+    conflict_candidate_types: list[str]

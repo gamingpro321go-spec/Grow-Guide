@@ -31,7 +31,16 @@ from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
 from app.auth.security import hash_password  # noqa: E402
-from app.database.models import Base, KnowledgeSource, User, UserRole  # noqa: E402
+from app.database.models import (  # noqa: E402
+    Base,
+    KnowledgeCategory,
+    KnowledgeClaim,
+    KnowledgeRecord,
+    KnowledgeSource,
+    SourceDocument,
+    User,
+    UserRole,
+)
 from app.database.session import SessionLocal, engine  # noqa: E402
 from app.main import _hits as _rate_limit_hits  # noqa: E402
 from app.main import app  # noqa: E402
@@ -185,3 +194,65 @@ def tnau_source(db: Session, admin_user: User) -> KnowledgeSource:
     )
     db.commit()
     return source
+
+
+# --- provenance fixtures --------------------------------------------------
+#
+# Real rows, not stubs: anything that claims provenance must point at a record
+# that actually exists, so the tests build the same chain production does.
+
+
+@pytest.fixture
+def document(db: Session, tnau_source: KnowledgeSource) -> SourceDocument:
+    doc = SourceDocument(
+        source_id=tnau_source.id,
+        url="https://agritech.tnau.ac.in/agriculture/paddy.html",
+        title="Paddy Cultivation Guide",
+        document_type="html",
+        language="en",
+    )
+    db.add(doc)
+    db.commit()
+    return doc
+
+
+@pytest.fixture
+def second_document(db: Session, tnau_source: KnowledgeSource) -> SourceDocument:
+    doc = SourceDocument(
+        source_id=tnau_source.id,
+        url="https://agritech.tnau.ac.in/agriculture/paddy_nutrients.html",
+        title="Paddy Nutrient Management",
+        document_type="html",
+        language="en",
+    )
+    db.add(doc)
+    db.commit()
+    return doc
+
+
+@pytest.fixture
+def claim(db: Session, tnau_source: KnowledgeSource) -> KnowledgeClaim:
+    record = KnowledgeRecord(
+        title="Paddy nitrogen requirement",
+        category=KnowledgeCategory.AGRICULTURE,
+        source_id=tnau_source.id,
+        language="en",
+    )
+    db.add(record)
+    db.flush()
+    row = KnowledgeClaim(
+        record_id=record.id,
+        claim_type="nutrient_requirement",
+        statement="Transplanted paddy requires 120 kg N per hectare.",
+        crop_name="Paddy",
+        region="Tamil Nadu",
+        season="kharif",
+        original_value_text="120 kg/ha",
+        original_unit="kg/ha",
+        source_id=tnau_source.id,
+        source_url="https://agritech.tnau.ac.in/agriculture/paddy.html",
+        language="en",
+    )
+    db.add(row)
+    db.commit()
+    return row

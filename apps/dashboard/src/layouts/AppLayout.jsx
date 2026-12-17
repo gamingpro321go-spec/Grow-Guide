@@ -22,6 +22,7 @@ export const NAV_SECTIONS = [
     heading: 'Knowledge',
     items: [
       { to: '/knowledge', label: 'Extracted Knowledge', key: 'extracted-knowledge' },
+      { to: '/knowledge-graph', label: 'Knowledge Graph', key: 'knowledge-graph' },
       { to: '/species', label: 'Species Catalogue', key: 'species' },
       { to: '/crops', label: 'Crop Database', key: 'crops' },
       { to: '/soil-nutrients', label: 'Soil and Nutrients', key: 'soil-nutrients' },

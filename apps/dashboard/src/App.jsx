@@ -12,6 +12,7 @@ import IngestionJobs from './pages/IngestionJobs.jsx'
 import Inventory from './pages/Inventory.jsx'
 import JobDetail from './pages/JobDetail.jsx'
 import JobQueue from './pages/JobQueue.jsx'
+import KnowledgeGraph from './pages/KnowledgeGraph.jsx'
 import Login from './pages/Login.jsx'
 import ModulePage from './pages/ModulePage.jsx'
 import Overview from './pages/Overview.jsx'
@@ -199,6 +200,7 @@ export default function App() {
         <Route path="/documents" element={<Documents />} />
         <Route path="/documents/:documentId" element={<DocumentDetail />} />
         <Route path="/species" element={<Species />} />
+        <Route path="/knowledge-graph" element={<KnowledgeGraph />} />
         <Route path="/review-queue" element={<EvidenceReview />} />
         <Route path="/jobs" element={<IngestionJobs />} />
         <Route path="/job-queue" element={<JobQueue />} />

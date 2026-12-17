@@ -180,5 +180,30 @@ export const api = {
   startSpeciesImport: (payload) =>
     request('/taxonomy/imports', { method: 'POST', body: payload }),
 
+  // --- Knowledge graph ---------------------------------------------------
+  graphVocabulary: () => request('/graph/vocabulary'),
+  graphStatistics: () => request('/graph/statistics'),
+  graphEntities: (params = {}) => request(`/graph/entities?${new URLSearchParams(params)}`),
+  graphEntity: (id) => request(`/graph/entities/${id}`),
+  graphEntityRelationships: (id, params = {}) =>
+    request(`/graph/entities/${id}/relationships?${new URLSearchParams(params)}`),
+  graphEntityEvents: (id) => request(`/graph/entities/${id}/events`),
+  graphNeighbourhood: (id, params = {}) =>
+    request(`/graph/entities/${id}/graph?${new URLSearchParams(params)}`),
+  graphRelationships: (params = {}) =>
+    request(`/graph/relationships?${new URLSearchParams(params)}`),
+  graphConflicts: (params = {}) => request(`/graph/conflicts?${new URLSearchParams(params)}`),
+  createGraphEntity: (payload) => request('/graph/entities', { method: 'POST', body: payload }),
+  mergeGraphEntity: (id, payload) =>
+    request(`/graph/entities/${id}/merge`, { method: 'POST', body: payload }),
+  reviewGraphEntity: (id, payload) =>
+    request(`/graph/entities/${id}/review`, { method: 'POST', body: payload }),
+  createGraphRelationship: (payload) =>
+    request('/graph/relationships', { method: 'POST', body: payload }),
+  retireGraphRelationship: (id, payload) =>
+    request(`/graph/relationships/${id}/retire`, { method: 'POST', body: payload }),
+  reviewGraphRelationship: (id, payload) =>
+    request(`/graph/relationships/${id}/review`, { method: 'POST', body: payload }),
+
   packages: () => request('/packages'),
 }

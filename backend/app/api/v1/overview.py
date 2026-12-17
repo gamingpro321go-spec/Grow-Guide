@@ -22,6 +22,8 @@ from app.database.models import (
     Crop,
     Disease,
     DuplicateCandidate,
+    GraphEntity,
+    GraphRelationship,
     IngestionJob,
     KnowledgeClaim,
     KnowledgePackage,
@@ -102,6 +104,18 @@ MODULES: tuple[ModuleStatus, ...] = (
         milestone=4,
         state="planned",
         detail="Awaiting the AI structuring pipeline (Milestone 4).",
+    ),
+    ModuleStatus(
+        key="knowledge-graph",
+        label="Knowledge Graph",
+        milestone=4,
+        state="available",
+        detail=(
+            "Entities, typed relationships, deduplication, traversal and "
+            "contradiction detection. Every relationship cites a document, "
+            "claim or evidence record; contradictions are reported for review, "
+            "never resolved automatically."
+        ),
     ),
     ModuleStatus(
         key="species",
@@ -304,6 +318,8 @@ def get_overview(
         crops=_count(db, Crop),
         diseases=_count(db, Disease),
         pests=_count(db, Pest),
+        graph_entities=_count(db, GraphEntity),
+        graph_relationships=_count(db, GraphRelationship),
         knowledge_records=_count(db, KnowledgeRecord),
         knowledge_claims=_count(db, KnowledgeClaim),
         approved_claims=approved_claims,
