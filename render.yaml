@@ -1,0 +1,69 @@
+# Render blueprint for the GrowGuide Foundry backend.
+#
+# This puts the FastAPI "shopkeeper" online so the Vercel dashboard has
+# something to talk to. Supabase stays exactly as it is -- this service
+# connects to it, it does not replace it.
+#
+# Deliberately ONE free web service, not a web service plus a paid worker.
+# Render's background workers are a paid plan, so instead this runs jobs
+# in-process (JOBS_RUN_INLINE=true). That is fine for getting started and for
+# modest crawls. Before any large ingestion, add a worker service and flip
+# JOBS_RUN_INLINE to false, so a long crawl cannot tie up the web process.
+#
+# Free-plan caveat, stated plainly: the service sleeps after ~15 minutes idle,
+# so the first request afterwards takes roughly 50 seconds to wake it. The
+# dashboard will look slow on that first login, then be normal.
+
+services:
+  - type: web
+    name: growguide-api
+    runtime: docker
+    dockerfilePath: ./docker/Dockerfile.backend
+    dockerContext: .
+    plan: free
+    region: singapore          # closest Render region to Supabase ap-south-1
+    branch: main
+    healthCheckPath: /health
+    autoDeploy: true
+
+    # Render assigns the port at runtime via $PORT; the image's own CMD
+    # hardcodes 8000, so it is overridden here. Migrations run first so a
+    # schema change ships with its code instead of needing a manual step --
+    # `alembic upgrade head` is idempotent, so a restart with no new migration
+    # is a no-op.
+    dockerCommand: >-
+      sh -c "alembic upgrade head &&
+      uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"
+
+    envVars:
+      # --- copied from your local .env (set these in the Render dashboard) ---
+      # sync:false means "do not read from the blueprint; I will type the value
+      # into Render's UI". Secrets must never live in a committed file.
+      - key: DATABASE_URL
+        sync: false
+      - key: SECRET_KEY
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+
+      # --- fixed values, safe to commit ---------------------------------
+      - key: ENVIRONMENT
+        value: production
+      - key: STORAGE_BACKEND
+        value: supabase
+      - key: SUPABASE_SIGNED_URL_EXPIRY_SECONDS
+        value: "900"
+      # Allows the deployed dashboard to call this API. Without it the browser
+      # blocks every request and the dashboard looks broken for no visible
+      # reason.
+      - key: CORS_ORIGINS
+        value: https://grow-guide-mauve.vercel.app
+      # True because there is no separate worker service on the free plan.
+      - key: JOBS_RUN_INLINE
+        value: "true"
+      - key: LOG_LEVEL
+        value: INFO
+      - key: PYTHONPATH
+        value: /app/backend:/app
