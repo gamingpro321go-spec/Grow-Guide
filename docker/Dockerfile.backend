@@ -18,8 +18,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         curl \
     && rm -rf /var/lib/apt/lists/*
 
+
 COPY requirements.txt requirements-extraction.txt ./
-RUN pip install -r requirements.txt
+RUN pip install -r requirements.txt -r requirements-extraction.txt
+
 
 COPY backend/ ./backend/
 COPY connectors/ ./connectors/
