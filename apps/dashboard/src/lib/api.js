@@ -225,5 +225,25 @@ export const api = {
   markImageDuplicate: (id, payload) =>
     request(`/images/${id}/duplicate-of`, { method: 'POST', body: payload }),
 
+  // --- Research intelligence ---------------------------------------------
+  researchStatistics: () => request('/research/statistics'),
+  researchStudies: (params = {}) =>
+    request(`/research/studies?${new URLSearchParams(params)}`),
+  researchStudy: (id) => request(`/research/studies/${id}`),
+  researchDuplicates: (id) => request(`/research/studies/${id}/duplicates`),
+  validateDoi: (value) =>
+    request(`/research/dois/validate?${new URLSearchParams({ value })}`),
+  documentDois: (documentId) => request(`/research/documents/${documentId}/dois`),
+  claimSupport: (claimId) => request(`/research/claims/${claimId}/support`),
+  createStudy: (payload) => request('/research/studies', { method: 'POST', body: payload }),
+  reviewStudy: (id, payload) =>
+    request(`/research/studies/${id}/review`, { method: 'POST', body: payload }),
+  retractStudy: (id, payload) =>
+    request(`/research/studies/${id}/retraction`, { method: 'POST', body: payload }),
+  mergeStudy: (id, payload) =>
+    request(`/research/studies/${id}/merge`, { method: 'POST', body: payload }),
+  citeStudy: (id, payload) =>
+    request(`/research/studies/${id}/cite`, { method: 'POST', body: payload }),
+
   packages: () => request('/packages'),
 }

@@ -1543,3 +1543,141 @@ class ImageStatisticsResponse(BaseModel):
     awaiting_review: int
     by_verification_status: dict[str, int] = Field(default_factory=dict)
     by_format: dict[str, int] = Field(default_factory=dict)
+
+
+# --- Research intelligence ------------------------------------------------
+
+
+class ResearchStudyRead(ORMModel):
+    id: uuid.UUID
+    title: str
+    doi: str | None = None
+    normalised_doi: str | None = None
+    authors: list[Any] = Field(default_factory=list)
+    institution: str | None = None
+    journal: str | None = None
+    publication_date: date | None = None
+    methodology: str | None = None
+    findings: str | None = None
+    limitations: str | None = None
+    sample_size: str | None = None
+    study_region: str | None = None
+    # This platform's own assessment of how far the study may be relied on.
+    evidence_class: EvidenceClass
+    # A fact about the paper, recorded separately from evidence_class. NULL
+    # means not recorded, which is not the same as "not peer reviewed".
+    peer_reviewed: bool | None = None
+    source_document_id: uuid.UUID | None = None
+    source_url: str | None = None
+    metadata_source: str
+    verification_status: VerificationStatus
+    reviewed_at: datetime | None = None
+    review_notes: str | None = None
+    # A retracted study is kept, so claims citing it can be re-reviewed.
+    is_retracted: bool
+    retraction_notes: str | None = None
+    duplicate_of_id: uuid.UUID | None = None
+    created_at: datetime
+    # Filled by the router.
+    citing_claims: int = 0
+
+
+class ResearchListResponse(BaseModel):
+    items: list[ResearchStudyRead]
+    total: int
+    limit: int
+    offset: int
+
+
+class ResearchStudyCreateRequest(BaseModel):
+    title: str = Field(min_length=3, max_length=600)
+    doi: str | None = Field(default=None, max_length=300)
+    authors: list[str] = Field(default_factory=list, max_length=100)
+    institution: str | None = Field(default=None, max_length=300)
+    journal: str | None = Field(default=None, max_length=300)
+    publication_date: date | None = None
+    methodology: str | None = Field(default=None, max_length=10000)
+    findings: str | None = Field(default=None, max_length=10000)
+    limitations: str | None = Field(default=None, max_length=10000)
+    sample_size: str | None = Field(default=None, max_length=200)
+    study_region: str | None = Field(default=None, max_length=200)
+    evidence_class: EvidenceClass = EvidenceClass.EXPERIMENTAL_RESEARCH
+    peer_reviewed: bool | None = None
+    source_document_id: uuid.UUID | None = None
+    source_url: str | None = Field(default=None, max_length=2048)
+
+
+class ResearchReviewRequest(BaseModel):
+    verified: bool
+    expert: bool = False
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class ResearchRetractionRequest(BaseModel):
+    """Record a retraction. The study row is kept."""
+
+    retracted: bool = True
+    # Mandatory when retracting: where the retraction was published.
+    notes: str = Field(min_length=3, max_length=2000)
+
+
+class ResearchMergeRequest(BaseModel):
+    merge_study_id: uuid.UUID
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class ResearchCiteRequest(BaseModel):
+    claim_id: uuid.UUID
+    stance: EvidenceStance = EvidenceStance.SUPPORTS
+    excerpt: str | None = Field(default=None, max_length=5000)
+
+
+class StudyMatchRead(BaseModel):
+    study_id: str
+    title: str
+    reason: str
+    basis: Literal["doi", "title"]
+
+
+class StudyMatchListResponse(BaseModel):
+    items: list[StudyMatchRead]
+    total: int
+
+
+class RetractionImpactResponse(BaseModel):
+    """Which claims a retraction affects, so they can be re-reviewed."""
+
+    study_id: uuid.UUID
+    is_retracted: bool
+    affected_claim_ids: list[uuid.UUID] = Field(default_factory=list)
+    affected_claims: int
+
+
+class ClaimSupportResponse(BaseModel):
+    claim_id: str
+    studies: int
+    retracted_studies: int
+    # True when the only backing is primary research: a finding, not guidance.
+    primary_research_only: bool
+    corroborated: bool
+    may_present_as_extension_guidance: bool
+    caveats: list[str] = Field(default_factory=list)
+
+
+class DocumentDoiResponse(BaseModel):
+    document_id: uuid.UUID
+    dois: list[str] = Field(default_factory=list)
+    total: int
+
+
+class ResearchStatisticsResponse(BaseModel):
+    total: int
+    with_doi: int
+    without_doi: int
+    retracted: int
+    merged: int
+    peer_reviewed: int
+    awaiting_review: int
+    cited_by_claims: int
+    uncited: int
+    by_evidence_class: dict[str, int] = Field(default_factory=dict)

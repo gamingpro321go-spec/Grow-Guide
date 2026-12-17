@@ -19,6 +19,7 @@ import Login from './pages/Login.jsx'
 import ModulePage from './pages/ModulePage.jsx'
 import Overview from './pages/Overview.jsx'
 import Packages from './pages/Packages.jsx'
+import Research from './pages/Research.jsx'
 import SourceDetail from './pages/SourceDetail.jsx'
 import SourceIngestion from './pages/SourceIngestion.jsx'
 import Species from './pages/Species.jsx'
@@ -119,16 +120,6 @@ const PENDING_MODULES = [
     milestoneWork: 'Botanical identity, plant parts, uses and research references.',
   },
   {
-    path: '/research',
-    moduleKey: 'research',
-    title: 'Research',
-    requirement: [
-      'Research studies are recorded separately from established extension recommendations.',
-    ],
-    milestoneWork:
-      'Study title, institution, authors, methodology, findings, limitations and evidence classification.',
-  },
-  {
     path: '/duplicates',
     moduleKey: 'duplicates',
     title: 'Duplicate Detection',
@@ -205,6 +196,7 @@ export default function App() {
         <Route path="/knowledge-graph" element={<KnowledgeGraph />} />
         <Route path="/ai" element={<AiIntelligence />} />
         <Route path="/images" element={<ImageLibrary />} />
+        <Route path="/research" element={<Research />} />
         <Route path="/review-queue" element={<EvidenceReview />} />
         <Route path="/jobs" element={<IngestionJobs />} />
         <Route path="/job-queue" element={<JobQueue />} />

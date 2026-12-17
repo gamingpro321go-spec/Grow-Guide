@@ -187,18 +187,25 @@ def attach_evidence(
         else VerificationStatus.UNVERIFIED
     )
 
+    # The identity of a piece of evidence is its ORIGIN, which may be a
+    # document section or a research study. Keying only on
+    # (claim, document, section) collapsed every study citation on a claim
+    # into one row, because a study citation leaves both document_id and
+    # section_id NULL -- so citing a second paper in support of the same claim
+    # was refused as a duplicate of the first.
     existing = db.scalar(
         select(EvidenceRecord).where(
             EvidenceRecord.claim_id == claim.id,
             EvidenceRecord.document_id == (document.id if document else None),
             EvidenceRecord.section_id == section_id,
+            EvidenceRecord.research_study_id == research_study_id,
         )
     )
     if existing is not None:
         if existing.is_active:
             raise EvidenceError(
-                "That document section is already attached to this claim. "
-                "Update the existing evidence record instead of duplicating it."
+                "That source is already attached to this claim. Update the "
+                "existing evidence record instead of duplicating it."
             )
         existing.is_active = True
         existing.detached_reason = None

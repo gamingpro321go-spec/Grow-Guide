@@ -43,8 +43,8 @@ Run before building anything, per the financial constraint.
 | 1 | Knowledge graph | **done** |
 | 2 | AI intelligence (local-first) | **done** |
 | 3 | Image intelligence | **done** |
-| 4 | Research intelligence | in progress |
-| 5 | Admin / users / roles | pending |
+| 4 | Research intelligence | **done** |
+| 5 | Admin / users / roles | in progress |
 | 6 | Dashboard completion | pending |
 | 7 | Main-app integration | pending |
 | 8 | Free worker execution model | pending |
@@ -284,4 +284,62 @@ Run before building anything, per the financial constraint.
   a Hamming distance of **0**; two different photographs differ by **28**. The
   threshold of 10 sits comfortably between them, and both figures come from
   real encode/resize round trips in the test suite, not assertion.
+
+## Module Four -- Research intelligence (complete)
+
+| Metric | After Module Three | After Module Four |
+|---|---|---|
+| Backend tests | 1154 | **1221** |
+| API routes | 123 | **135** |
+| Dashboard pages | 22 | **23** |
+| Migration head | `4373395103ed` | `b4800af4a58c` (applied, zero drift) |
+
+### What was built
+
+- `backend/app/research/doi.py` -- DOI parsing, normalisation and extraction.
+  Pure and offline. The display form keeps the registrant's capitalisation,
+  the normalised form is the dedupe key -- the same split the graph makes
+  between a display name and a normalised name.
+- `backend/app/research/service.py` -- study registration with DOI-or-title
+  identity, duplicate proposals, merging, review, retraction, citation into
+  claims, and the research/guidance assessment.
+- `backend/app/api/v1/research.py` -- 12 endpoints.
+- `apps/dashboard/src/pages/Research.jsx` -- study library, detail with stated
+  limitations shown prominently, retraction, duplicates, DOI checker.
+- `ResearchStudy` extended with identity, review and retraction fields.
+- 22 DOI tests, 25 service tests, 20 API tests.
+
+### Decisions worth remembering
+
+- **A research finding is not an extension recommendation.**
+  `claim_support()` reports `may_present_as_extension_guidance`, which is
+  false whenever a claim rests only on primary research, however good that
+  research is. A single trial tested on one soil in one season is evidence,
+  not guidance.
+- **A retracted study is kept.** Deleting it would leave every claim that cited
+  it still looking supported -- the opposite of what a retraction means. The
+  retraction returns the affected claim ids so they can be re-reviewed, and it
+  revokes guidance status.
+- **A title match never overrides a differing DOI.** A preprint and its
+  published version share a title; collapsing them would hide that one has
+  been peer reviewed and the other has not. The pair is proposed for review
+  instead.
+- **Studies without a DOI are still deduplicated**, on a normalised title, so
+  extension bulletins and departmental reports do not multiply.
+- **`peer_reviewed` is tri-state.** NULL means unrecorded, which is not "no".
+- **Stated limitations are stored verbatim and shown prominently.** A result
+  stripped of its limitations is how a trial turns into bad advice.
+
+### A real bug in the existing evidence module, found by this work
+
+`attach_evidence` keyed evidence identity on `(claim, document, section)`. A
+study citation leaves `document_id` and `section_id` NULL, so **citing a second
+paper in support of the same claim was refused as a duplicate of the first** --
+corroboration was impossible, and `claim_support` could never report a claim as
+corroborated. The key now includes `research_study_id`, and a regression test
+in `tests/integration/test_evidence_api.py` pins it.
+
+Autogenerate also reproduced all three of the migration defects seen in Module
+Three (SQLite-incompatible ALTERs, unnamed foreign keys, NOT NULL columns with
+no backfill default), corrected the same way.
 

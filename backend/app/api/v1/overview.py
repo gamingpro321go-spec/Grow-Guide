@@ -179,9 +179,15 @@ MODULES: tuple[ModuleStatus, ...] = (
     ModuleStatus(
         key="research",
         label="Research",
-        milestone=3,
-        state="planned",
-        detail="Research findings are kept separate from extension recommendations.",
+        milestone=4,
+        state="available",
+        detail=(
+            "Study library with DOI identity, duplicate proposals, retraction "
+            "handling and citation into claims. Research findings stay "
+            "structurally separate from extension recommendations: a claim "
+            "backed only by primary research is reported as a finding and may "
+            "not be presented as settled guidance."
+        ),
     ),
     ModuleStatus(
         key="image-library",

@@ -21,6 +21,7 @@ from app.api.v1 import jobs_admin as jobs_admin_router
 from app.api.v1 import mobile as mobile_router
 from app.api.v1 import overview as overview_router
 from app.api.v1 import packages as packages_router
+from app.api.v1 import research as research_router
 from app.api.v1 import sources as sources_router
 from app.api.v1 import storage as storage_router
 from app.api.v1 import taxonomy as taxonomy_router
@@ -169,6 +170,7 @@ app.include_router(evidence_router.router, prefix=prefix)
 app.include_router(graph_router.router, prefix=prefix)
 app.include_router(ai_router.router, prefix=prefix)
 app.include_router(images_router.router, prefix=prefix)
+app.include_router(research_router.router, prefix=prefix)
 app.include_router(jobs_admin_router.router, prefix=prefix)
 app.include_router(overview_router.router, prefix=prefix)
 app.include_router(packages_router.router, prefix=prefix)

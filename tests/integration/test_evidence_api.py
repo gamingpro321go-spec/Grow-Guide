@@ -593,3 +593,39 @@ class TestAccessControl:
         assert (
             client.post(f"/api/v1/claims/{claim.id}/evidence", json={}).status_code == 401
         )
+
+
+def test_two_different_studies_can_support_the_same_claim(
+    db: Session, claim: KnowledgeClaim, admin_user: User
+):
+    """Regression: evidence identity is its origin, not just its document.
+
+    A study citation leaves document_id and section_id NULL, so a duplicate
+    check keyed only on (claim, document, section) collapsed every citation on
+    a claim into one row and refused the second paper as a duplicate of the
+    first. Corroboration was impossible.
+    """
+    from sqlalchemy import select
+
+    from app.database.models import ResearchStudy
+    from app.knowledge.evidence import attach_evidence
+
+    studies = []
+    for suffix in ("a.1", "b.2"):
+        study = ResearchStudy(title=f"Trial {suffix}", doi=f"10.1016/{suffix}")
+        db.add(study)
+        studies.append(study)
+    db.flush()
+
+    for study in studies:
+        attach_evidence(db, claim=claim, research_study_id=study.id, actor=admin_user)
+    db.commit()
+
+    attached = db.scalars(
+        select(EvidenceRecord).where(
+            EvidenceRecord.claim_id == claim.id,
+            EvidenceRecord.is_active.is_(True),
+        )
+    ).all()
+    assert len(attached) == 2
+    assert {r.research_study_id for r in attached} == {s.id for s in studies}
