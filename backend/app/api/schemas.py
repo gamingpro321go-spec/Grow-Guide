@@ -1749,3 +1749,36 @@ class UserListResponse(BaseModel):
     total: int
     # Guards against locking everyone out of administration.
     active_admins: int
+
+
+# --- Cross-cutting quality ------------------------------------------------
+
+
+class QualityGroupRead(BaseModel):
+    """One thing a reviewer needs to decide, from whichever module found it."""
+
+    # Which module detected it: claims, knowledge_graph, documents, images,
+    # research, recorded.
+    source: str
+    kind: str
+    severity: str
+    summary: str
+    reason: str
+    item_ids: list[str] = Field(default_factory=list)
+    details: dict[str, Any] = Field(default_factory=dict)
+    # Where in the dashboard the decision is actually made.
+    review_path: str | None = None
+
+
+class ConflictOverviewResponse(BaseModel):
+    items: list[QualityGroupRead] = Field(default_factory=list)
+    total: int
+    by_source: dict[str, int] = Field(default_factory=dict)
+    notice: str
+
+
+class DuplicateOverviewResponse(BaseModel):
+    items: list[QualityGroupRead] = Field(default_factory=list)
+    total: int
+    by_source: dict[str, int] = Field(default_factory=dict)
+    notice: str

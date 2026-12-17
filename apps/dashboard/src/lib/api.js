@@ -255,5 +255,12 @@ export const api = {
     request(`/users/${id}/password`, { method: 'POST', body: payload }),
   createUser: (payload) => request('/auth/users', { method: 'POST', body: payload }),
 
+  // --- Cross-cutting quality ---------------------------------------------
+  qualityConflicts: (params = {}) =>
+    request(`/quality/conflicts?${new URLSearchParams(params)}`),
+  qualityDuplicates: (params = {}) =>
+    request(`/quality/duplicates?${new URLSearchParams(params)}`),
+  graphEntityCounts: () => request('/quality/graph-entities/by-type'),
+
   packages: () => request('/packages'),
 }
