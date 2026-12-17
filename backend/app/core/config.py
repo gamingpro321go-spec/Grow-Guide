@@ -57,6 +57,9 @@ class Settings(BaseSettings):
     collector_max_response_bytes: int = 10 * 1024 * 1024
     collector_max_discovery_urls: int = 5000
     collector_allow_private_networks: bool = False
+    # Attempts before a repeatedly failing document stops being retried by a
+    # batch run. A single manual retry is always allowed.
+    ingest_max_attempts: int = 3
 
     # --- Background jobs -------------------------------------------------
     redis_url: str = "redis://localhost:6379/0"

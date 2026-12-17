@@ -31,7 +31,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.collectors.permissions import Capability, PermissionDecision
@@ -396,9 +396,17 @@ def _apply_extraction(
 def _store_sections(
     db: Session, document: SourceDocument, extracted: ExtractedDocument
 ) -> int:
-    """Replace this document revision's sections with the new extraction."""
-    for section in list(document.sections):
-        db.delete(section)
+    """Replace this document revision's sections with the new extraction.
+
+    Deleted by statement rather than by walking ``document.sections``. The
+    session is configured with ``expire_on_commit=False``, so after a commit
+    that collection can still hold the stale (often empty) value it had before
+    the sections existed -- and then nothing would be deleted and the re-insert
+    would collide with ``uq_document_sections_ordinal``.
+    """
+    db.execute(
+        delete(DocumentSection).where(DocumentSection.document_id == document.id)
+    )
     db.flush()
 
     tables_by_ordinal = {t.ordinal: t for t in extracted.tables}
@@ -441,9 +449,15 @@ def _store_sections(
 def _store_categories(
     db: Session, document: SourceDocument, extracted: ExtractedDocument
 ) -> int:
-    """Classify the document and replace its category rows."""
-    for category in list(document.categories):
-        db.delete(category)
+    """Classify the document and replace its category rows.
+
+    Deleted by statement for the same reason as the sections above: a stale
+    relationship collection would leave the old rows in place and the re-insert
+    would collide with uq_document_categories_document_category.
+    """
+    db.execute(
+        delete(DocumentCategory).where(DocumentCategory.document_id == document.id)
+    )
     db.flush()
 
     result = classify_document(extracted)
