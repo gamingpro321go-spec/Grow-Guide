@@ -10,6 +10,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.v1 import ai as ai_router
 from app.api.v1 import auth as auth_router
 from app.api.v1 import documents as documents_router
 from app.api.v1 import evidence as evidence_router
@@ -165,6 +166,7 @@ app.include_router(documents_router.router, prefix=prefix)
 app.include_router(taxonomy_router.router, prefix=prefix)
 app.include_router(evidence_router.router, prefix=prefix)
 app.include_router(graph_router.router, prefix=prefix)
+app.include_router(ai_router.router, prefix=prefix)
 app.include_router(jobs_admin_router.router, prefix=prefix)
 app.include_router(overview_router.router, prefix=prefix)
 app.include_router(packages_router.router, prefix=prefix)

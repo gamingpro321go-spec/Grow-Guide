@@ -32,6 +32,7 @@ export const NAV_SECTIONS = [
       { to: '/forestry', label: 'Forestry', key: 'forestry' },
       { to: '/medicinal-plants', label: 'Medicinal Plants', key: 'medicinal-plants' },
       { to: '/research', label: 'Research', key: 'research' },
+      { to: '/ai', label: 'AI Intelligence', key: 'ai-intelligence' },
     ],
   },
   {

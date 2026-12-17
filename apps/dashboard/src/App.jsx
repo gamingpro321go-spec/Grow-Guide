@@ -3,6 +3,7 @@ import AppLayout from './layouts/AppLayout.jsx'
 import { useAuth } from './lib/auth.jsx'
 import { Spinner } from './components/States.jsx'
 
+import AiIntelligence from './pages/AiIntelligence.jsx'
 import AuditLogs from './pages/AuditLogs.jsx'
 import DataSources from './pages/DataSources.jsx'
 import DocumentDetail from './pages/DocumentDetail.jsx'
@@ -201,6 +202,7 @@ export default function App() {
         <Route path="/documents/:documentId" element={<DocumentDetail />} />
         <Route path="/species" element={<Species />} />
         <Route path="/knowledge-graph" element={<KnowledgeGraph />} />
+        <Route path="/ai" element={<AiIntelligence />} />
         <Route path="/review-queue" element={<EvidenceReview />} />
         <Route path="/jobs" element={<IngestionJobs />} />
         <Route path="/job-queue" element={<JobQueue />} />

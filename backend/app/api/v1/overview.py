@@ -229,6 +229,18 @@ MODULES: tuple[ModuleStatus, ...] = (
         detail="No automatic publication of unreviewed agricultural knowledge.",
     ),
     ModuleStatus(
+        key="ai-intelligence",
+        label="AI Intelligence",
+        milestone=4,
+        state="available",
+        detail=(
+            "Retrieval, grounded answering with citations, and document "
+            "intelligence. Runs on a locally hosted model at no cost, and "
+            "degrades to quoting stored passages when no model is reachable "
+            "rather than generating an unsourced answer."
+        ),
+    ),
+    ModuleStatus(
         key="ai-configuration",
         label="AI Configuration",
         milestone=4,

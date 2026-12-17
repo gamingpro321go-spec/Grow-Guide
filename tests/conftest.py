@@ -33,6 +33,7 @@ from sqlalchemy.orm import Session  # noqa: E402
 from app.auth.security import hash_password  # noqa: E402
 from app.database.models import (  # noqa: E402
     Base,
+    DocumentSection,
     KnowledgeCategory,
     KnowledgeClaim,
     KnowledgeRecord,
@@ -256,3 +257,93 @@ def claim(db: Session, tnau_source: KnowledgeSource) -> KnowledgeClaim:
     db.add(row)
     db.commit()
     return row
+
+
+@pytest.fixture
+def permitted_source(db: Session, admin_user: User) -> KnowledgeSource:
+    """A source that has recorded permission to use its extracted content.
+
+    Separate from ``tnau_source``, which is deliberately left pending: TNAU is
+    discovery-only, and tests must not quietly grant it rights it does not
+    have.
+    """
+    source = register_source(
+        db,
+        name="Permitted Extension Portal",
+        base_url="https://permitted.example.org/",
+        category="agriculture",
+        created_by=admin_user,
+        organisation="Example Agricultural Department",
+        region="Tamil Nadu, India",
+        languages=["en"],
+        collection_scope="domain_discovery",
+        crawl_depth=1,
+        permitted_file_types=["text/html"],
+        permission_status="extraction_allowed",
+        request_delay_seconds=0,
+    )
+    db.commit()
+    return source
+
+
+@pytest.fixture
+def sectioned_document(db: Session, permitted_source: KnowledgeSource) -> SourceDocument:
+    """A document with real prose sections, for retrieval and extraction.
+
+    The text is written here rather than copied from any real site, so no
+    source's content is reproduced in the test suite.
+    """
+    doc = SourceDocument(
+        source_id=permitted_source.id,
+        url="https://permitted.example.org/paddy.html",
+        title="Paddy Cultivation Guide",
+        document_type="html",
+        language="en",
+    )
+    db.add(doc)
+    db.flush()
+
+    blocks = [
+        ("heading", "Nutrient management", "Nutrient management", 1),
+        (
+            "paragraph",
+            "For transplanted paddy, apply 120 kg/ha of nitrogen in three split "
+            "doses: half as a basal dressing, one quarter at tillering and one "
+            "quarter at panicle initiation. Phosphorus is applied entirely as a "
+            "basal dose.",
+            "Nutrient management",
+            1,
+        ),
+        ("heading", "Water management", "Water management", 2),
+        (
+            "paragraph",
+            "Maintain two to five cm of standing water from transplanting until "
+            "the dough stage. Drain the field ten days before harvest to help "
+            "grain hardening and machine access.",
+            "Water management",
+            2,
+        ),
+        (
+            "paragraph",
+            "Clay loam retains moisture well and suits transplanted paddy. "
+            "Sandy loam needs more frequent irrigation during the vegetative "
+            "stage.",
+            "Soil suitability",
+            3,
+        ),
+    ]
+    for ordinal, (kind, text, path, page) in enumerate(blocks):
+        db.add(
+            DocumentSection(
+                document_id=doc.id,
+                ordinal=ordinal,
+                kind=kind,
+                text=text,
+                section_path=path,
+                page_number=page,
+                language="en",
+                character_count=len(text),
+            )
+        )
+    db.commit()
+    return doc

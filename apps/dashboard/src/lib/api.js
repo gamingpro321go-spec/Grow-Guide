@@ -205,5 +205,12 @@ export const api = {
   reviewGraphRelationship: (id, payload) =>
     request(`/graph/relationships/${id}/review`, { method: 'POST', body: payload }),
 
+  // --- AI intelligence ---------------------------------------------------
+  aiStatus: (params = {}) => request(`/ai/status?${new URLSearchParams(params)}`),
+  aiSearch: (params = {}) => request(`/ai/search?${new URLSearchParams(params)}`),
+  aiAsk: (payload) => request('/ai/ask', { method: 'POST', body: payload }),
+  aiExtractDocument: (documentId, payload) =>
+    request(`/ai/documents/${documentId}/extract`, { method: 'POST', body: payload }),
+
   packages: () => request('/packages'),
 }

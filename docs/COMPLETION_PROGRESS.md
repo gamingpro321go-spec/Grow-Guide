@@ -41,8 +41,8 @@ Run before building anything, per the financial constraint.
 |---|---|---|
 | 0 | Baseline + backup | **done** |
 | 1 | Knowledge graph | **done** |
-| 2 | AI intelligence (local-first) | in progress |
-| 3 | Image intelligence | pending |
+| 2 | AI intelligence (local-first) | **done** |
+| 3 | Image intelligence | in progress |
 | 4 | Research intelligence | pending |
 | 5 | Admin / users / roles | pending |
 | 6 | Dashboard completion | pending |
@@ -135,4 +135,77 @@ Run before building anything, per the financial constraint.
   identifiers, two-hop traversal, contradiction detection, and the
   differently-scoped case all behaved as on SQLite. Verified afterwards that
   the live tables were still empty.
+
+## Module Two -- AI intelligence, zero cost (complete)
+
+| Metric | After Module One | After Module Two |
+|---|---|---|
+| Backend tests | 1029 | **1092** (+2 live, deselected by default) |
+| API routes | 110 | **114** |
+| Dashboard pages | 20 | **21** |
+| Paid dependencies added | 0 | **0** |
+
+### What was built
+
+- `backend/app/ai/providers.py` -- provider abstraction over a locally hosted
+  Ollama model, plus `UnavailableProvider`. A failed probe is reported as a
+  *degraded state*, never an error, and is never cached (a model that has just
+  come up is picked up immediately; a success is cached briefly).
+- `backend/app/ai/retrieval.py` -- TF-IDF retrieval over stored document
+  sections. No network, no model, no paid vector database. Permission is
+  applied **before** scoring, so a discovery-only source cannot leak into an
+  answer however relevant its text is.
+- `backend/app/ai/answers.py` -- grounded QA with exactly three outcomes.
+- `backend/app/ai/extraction.py` -- a deterministic vocabulary/quantity pass
+  plus an optional model pass, both producing reviewable candidates.
+- `backend/app/api/v1/ai.py` -- 4 endpoints.
+- `apps/dashboard/src/pages/AiIntelligence.jsx` -- availability, ask,
+  retrieval-only and document intelligence.
+- 48 unit tests, 15 API tests, and 2 `live`-marked tests that run against the
+  real local model (`pytest -m live`).
+
+### Decisions worth remembering
+
+- **Three outcomes, never four.** `grounded` (model rephrased cited passages),
+  `extractive` (passages quoted verbatim because no model was reachable), or
+  `no_answer`. There is no path where the model fills a gap from its own
+  training -- generation is only reached when passages already exist.
+- **No model is a supported state, not a fault.** Render cannot reach a
+  developer's localhost, so production runs extractive. A quoted extension
+  recommendation with a citation is more use to a farmer than a paraphrase.
+- **An uncited answer is downgraded.** If the model returns prose with no `[n]`
+  citation, it cannot be checked, so the passages are quoted instead.
+- **Quantities are copied, never converted.** "120 kg/ha" stays "120 kg/ha".
+- **Proposing and writing are separate.** Extraction returns candidates;
+  writing is an explicit opt-in, and written rows land `machine_extracted`
+  with the document as provenance.
+- **Nothing can be billed.** With no key set, the hosted providers return an
+  `UnavailableProvider` that never attempts a request. Pinned by a test.
+
+### Bugs found by running the real model, not a mock
+
+1. **The refusal check discarded good answers.** llama3.2 answered correctly
+   with `[1]` citations and then added "Insufficient evidence for the exact
+   calendar dates" -- and a plain substring test for the sentinel threw the
+   whole answer away. Refusal now requires the model to have cited nothing, or
+   the reply to be essentially nothing but the sentinel.
+2. **The retrieval score floor was wrong.** An absolute cutoff silently dropped
+   the correct long passage, because length normalisation makes a 40-word
+   paragraph matching three terms score below a 15-word one matching four.
+   Replaced with a relative floor (25% of the best passage) plus a
+   minimum-matched-terms rule so a single incidental word is still rejected.
+3. **`str.format` on a template containing JSON braces** raised
+   `KeyError: '"subject"'` on every model-pass call.
+4. **Fragile permission check.** `"extract_content" in granted_capabilities(...)`
+   happens to work because `Capability` is a `str` enum. Verified empirically,
+   then replaced with the explicit enum member so it does not depend on that.
+
+### Measured behaviour
+
+- Local `llama3.2` (3.2B, Q4_K_M): a grounded two-passage answer took **~20-23
+  seconds**. Usable for operator review, too slow for an interactive farmer
+  request, which is another reason the Android app consumes published packages
+  rather than calling this live.
+- Live checks confirmed the model copies `120 kg/ha` verbatim, cites `[1]`, and
+  refuses a cotton question when only paddy passages are supplied.
 

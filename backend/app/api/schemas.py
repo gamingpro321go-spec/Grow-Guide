@@ -1322,3 +1322,110 @@ class GraphVocabularyResponse(BaseModel):
     entity_types: list[str]
     relationship_types: list[str]
     conflict_candidate_types: list[str]
+
+
+# --- AI intelligence ------------------------------------------------------
+
+
+class AiProviderStatusResponse(BaseModel):
+    """What the operator is told about model availability.
+
+    ``degraded`` true is a supported state, not a fault: a hosted API server
+    cannot reach a local model, and the platform then answers from stored text
+    with citations instead of generating.
+    """
+
+    name: str
+    available: bool
+    model: str | None = None
+    detail: str
+    models_installed: list[str] = Field(default_factory=list)
+    endpoint: str | None = None
+    degraded: bool
+    # Stated explicitly so nobody has to infer it from the absence of a key.
+    paid_api_configured: bool = False
+
+
+class AiPassageRead(BaseModel):
+    section_id: str
+    document_id: str
+    document_title: str | None = None
+    source_id: str
+    source_name: str | None = None
+    url: str | None = None
+    section_path: str | None = None
+    page_number: int | None = None
+    kind: str
+    text: str
+    score: float
+    matched_terms: list[str] = Field(default_factory=list)
+    citation: str
+
+
+class AiQuestionRequest(BaseModel):
+    question: str = Field(min_length=3, max_length=500)
+    limit: int = Field(default=6, ge=1, le=12)
+    document_id: uuid.UUID | None = None
+    source_id: uuid.UUID | None = None
+    # Lets an operator compare the generated answer against the raw passages.
+    allow_generation: bool = True
+
+
+class AiAnswerResponse(BaseModel):
+    question: str
+    # grounded = model rephrased cited passages; extractive = passages quoted
+    # verbatim because no model was reachable; no_answer = nothing retrieved.
+    mode: Literal["grounded", "extractive", "no_answer"]
+    answer: str
+    passages: list[AiPassageRead] = Field(default_factory=list)
+    claims: list[dict[str, Any]] = Field(default_factory=list)
+    model: str | None = None
+    provider: str | None = None
+    duration_ms: int | None = None
+    degraded_reason: str | None = None
+    warnings: list[str] = Field(default_factory=list)
+    generated: bool
+    verification_notice: str
+
+
+class AiSearchResponse(BaseModel):
+    query: str
+    passages: list[AiPassageRead] = Field(default_factory=list)
+    total: int
+
+
+class AiCandidateRead(BaseModel):
+    kind: Literal["entity", "relationship"]
+    entity_type: str | None = None
+    name: str | None = None
+    subject: str | None = None
+    relationship_type: str | None = None
+    object: str | None = None
+    # Copied exactly as the source wrote it. Never converted or rounded.
+    value: str | None = None
+    qualifiers: dict[str, Any] = Field(default_factory=dict)
+    section_id: str | None = None
+    evidence_text: str | None = None
+    method: str
+    confidence: float | None = None
+
+
+class AiExtractionRequest(BaseModel):
+    use_model: bool = True
+    max_model_sections: int = Field(default=5, ge=1, le=20)
+    # Writing is a separate, explicit decision from proposing.
+    write: bool = False
+
+
+class AiExtractionResponse(BaseModel):
+    document_id: str
+    sections_examined: int
+    candidates: list[AiCandidateRead] = Field(default_factory=list)
+    candidate_count: int
+    model: str | None = None
+    provider: str | None = None
+    model_used: bool
+    degraded_reason: str | None = None
+    written_entities: int
+    written_relationships: int
+    verification_notice: str
