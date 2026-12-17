@@ -85,6 +85,78 @@ class PageDiscoveryStatus(str, enum.Enum):
     EXTRACTED = "extracted"
 
 
+class DocumentStatus(str, enum.Enum):
+    """Lifecycle of one retained document.
+
+    The states are ordered by the path a document actually takes, and two of
+    them exist specifically to keep failures visible:
+
+    ``PERMISSION_BLOCKED``
+        The owning source does not hold ``extraction_allowed``. The document is
+        recorded as *known about* but nothing of its content is fetched or
+        stored. This is the state every TNAU document would occupy today.
+    ``EXTRACTION_FAILED``
+        Extraction was attempted and did not succeed. Kept distinct from
+        "extracted with no text", so a parser bug is never mistaken for an
+        empty source document.
+    """
+
+    DISCOVERED = "discovered"
+    PERMISSION_BLOCKED = "permission_blocked"
+    QUEUED = "queued"
+    EXTRACTING = "extracting"
+    EXTRACTED = "extracted"
+    EXTRACTION_FAILED = "extraction_failed"
+    NEEDS_REVIEW = "needs_review"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    ARCHIVED = "archived"
+
+    @classmethod
+    def terminal(cls) -> frozenset[DocumentStatus]:
+        """States from which no further automatic processing happens."""
+        return frozenset({cls.APPROVED, cls.REJECTED, cls.ARCHIVED})
+
+    @classmethod
+    def retryable(cls) -> frozenset[DocumentStatus]:
+        """States a retry may legitimately start from."""
+        return frozenset({cls.EXTRACTION_FAILED, cls.DISCOVERED, cls.QUEUED})
+
+
+class AgriculturalCategory(str, enum.Enum):
+    """The 20 agricultural categories a document may be classified into.
+
+    Multi-label by design: a paper on groundnut leaf miner belongs to crop
+    cultivation, plant pests and crop protection at once. Forcing a single
+    label would lose two of those.
+
+    Distinct from :class:`KnowledgeCategory`, which is the coarser grouping
+    used for sources and knowledge records. This enum is the document-level
+    classification vocabulary.
+    """
+
+    AGRICULTURE = "agriculture"
+    HORTICULTURE = "horticulture"
+    CROP_CULTIVATION = "crop_cultivation"
+    SOIL_SCIENCE = "soil_science"
+    SOIL_NUTRIENTS = "soil_nutrients"
+    NUTRIENT_DEFICIENCY = "nutrient_deficiency"
+    PLANT_DISEASES = "plant_diseases"
+    PLANT_PESTS = "plant_pests"
+    CROP_PROTECTION = "crop_protection"
+    CROP_IMPROVEMENT = "crop_improvement"
+    SEEDS_AND_VARIETIES = "seeds_and_varieties"
+    LIVESTOCK = "livestock"
+    POULTRY = "poultry"
+    FISHERIES = "fisheries"
+    FORESTRY = "forestry"
+    MEDICINAL_PLANTS = "medicinal_plants"
+    ORGANIC_FARMING = "organic_farming"
+    IRRIGATION = "irrigation"
+    AGRICULTURAL_ENGINEERING = "agricultural_engineering"
+    AGRICULTURAL_RESEARCH = "agricultural_research"
+
+
 class ReviewState(str, enum.Enum):
     PENDING = "pending"
     NEEDS_CORRECTION = "needs_correction"

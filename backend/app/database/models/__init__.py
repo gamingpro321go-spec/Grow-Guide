@@ -20,7 +20,9 @@ from app.database.models.animal import (
 )
 from app.database.models.domains import ForestryRecord, MedicinalPlant, ResearchStudy
 from app.database.models.enums import (
+    AgriculturalCategory,
     CollectionScope,
+    DocumentStatus,
     DuplicateMethod,
     EvidenceClass,
     JobStatus,
@@ -56,6 +58,8 @@ from app.database.models.publishing import (
 )
 from app.database.models.review import ConflictRecord, DuplicateCandidate, ReviewQueueItem
 from app.database.models.sources import (
+    DocumentCategory,
+    DocumentSection,
     ImageAsset,
     IngestionJob,
     KnowledgeSource,
@@ -81,6 +85,8 @@ __all__ = [
     "SourcePage",
     "SourcePageObservation",
     "SourceDocument",
+    "DocumentSection",
+    "DocumentCategory",
     "ImageAsset",
     # taxonomy
     "Species",
@@ -126,7 +132,9 @@ __all__ = [
     # users
     "User",
     # enums
+    "AgriculturalCategory",
     "CollectionScope",
+    "DocumentStatus",
     "DuplicateMethod",
     "EvidenceClass",
     "JobStatus",

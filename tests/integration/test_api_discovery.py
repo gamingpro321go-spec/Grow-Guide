@@ -397,7 +397,9 @@ class TestPackageDistributionApi:
         body = client.get("/api/v1/packages").json()
         assert body["packages"] == []
         assert body["count"] == 0
-        assert "Milestone 5" in body["note"]
+        # The note must explain WHY it is empty rather than implying the
+        # feature is unbuilt: building is implemented, nothing is published.
+        assert "redistribution permission" in body["note"]
 
     def test_unknown_package_manifest_is_404(self, client: TestClient) -> None:
         assert client.get("/api/v1/packages/core/manifest").status_code == 404

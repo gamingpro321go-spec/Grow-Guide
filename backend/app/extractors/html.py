@@ -175,9 +175,15 @@ class HtmlExtractor(DocumentExtractor):
             tag.decompose()
 
         root = self._main_content(soup, document)
-        self._walk(root, document)
 
-        document.raw_text = "\n\n".join(b.text for b in document.blocks if b.text)
+        # The ORIGINAL text is taken from the DOM before any block is
+        # normalised. Building it from the normalised blocks instead would make
+        # raw_text and cleaned_text identical, and the document would then have
+        # no record of what the publisher actually served -- which is the thing
+        # the separation exists to preserve.
+        document.raw_text = root.get_text("\n", strip=False)
+
+        self._walk(root, document)
         document.finalise()
 
         if document.character_count == 0:

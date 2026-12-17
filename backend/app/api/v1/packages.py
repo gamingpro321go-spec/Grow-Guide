@@ -5,20 +5,22 @@ published packages: the APK must never hold an administrative key. Integrity
 is established by the SHA-256 checksum and the detached signature in the
 manifest, which the app verifies against a public key shipped in the build.
 
-Milestone status: the contract and the queries are live, but no package
-version can exist yet because the builder lands in Milestone 5. Endpoints
-therefore return real (currently empty) data rather than fabricated entries.
+A package is built by app.packages.builder and published by
+app.packages.publisher. These endpoints serve only what has actually been
+published: an empty list means nothing has been built yet, never a placeholder.
 """
 from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database.models import KnowledgePackage, PackageStatus, PackageVersion
 from app.database.session import get_db
+from app.packages.publisher import PackagePublishError, read_artefact
+from app.storage import StorageError
 
 router = APIRouter(prefix="/packages", tags=["packages"])
 
@@ -48,6 +50,7 @@ def _version_payload(package: KnowledgePackage, version: PackageVersion) -> dict
         "source_manifest": version.source_manifest,
         "licence_manifest": version.licence_manifest,
         "download_url": f"/api/v1/packages/{package.package_key}/download",
+        "versions_url": f"/api/v1/packages/{package.package_key}/versions",
     }
 
 
@@ -81,8 +84,10 @@ def list_packages(
         "packages": items,
         "count": len(items),
         "note": (
-            "Only validated, published versions are listed. Package building "
-            "lands in Milestone 5; until then this list is legitimately empty."
+            "Only validated, published versions are listed. An empty list means "
+            "no package has been built and published yet, which is the correct "
+            "state until a source records redistribution permission and its "
+            "documents are approved."
         ),
     }
 
@@ -128,13 +133,52 @@ def get_manifest(identifier: str, db: Session = Depends(get_db)) -> dict:
     return _version_payload(package, version)
 
 
-@router.get("/{identifier}/download")
-def download_package(identifier: str, db: Session = Depends(get_db)) -> dict:
-    """Download the current published SQLite artefact.
+@router.get("/{identifier}/versions")
+def list_versions(identifier: str, db: Session = Depends(get_db)) -> dict:
+    """Every version of a package, newest first.
 
-    Returns 404 until a validated version exists. The builder and the signed
-    artefact arrive in Milestone 5; this endpoint deliberately does not
-    synthesise a file.
+    Lets the Android app see what it could roll back to, and lets an operator
+    confirm an earlier artefact is still available before rolling back.
+    """
+    package = _resolve_package(db, identifier)
+    versions = db.scalars(
+        select(PackageVersion)
+        .where(PackageVersion.package_id == package.id)
+        .order_by(PackageVersion.built_at.desc())
+    ).all()
+    return {
+        "package_id": package.package_key,
+        "display_name": package.display_name,
+        "versions": [
+            {
+                "version": v.version,
+                "schema_version": v.schema_version,
+                "status": v.status.value,
+                "is_current": v.is_current,
+                "record_count": v.record_count,
+                "byte_size": v.byte_size,
+                "checksum_sha256": v.checksum_sha256,
+                "built_at": v.built_at.isoformat() if v.built_at else None,
+                "published_at": v.published_at.isoformat() if v.published_at else None,
+            }
+            for v in versions
+        ],
+        "count": len(versions),
+    }
+
+
+@router.get("/{identifier}/download")
+def download_package(identifier: str, db: Session = Depends(get_db)) -> Response:
+    """Stream the current published SQLite artefact.
+
+    Unauthenticated by design: a published package contains only
+    redistributable, human-approved content, and the APK must never hold an
+    administrative credential. The bucket itself stays private -- the bytes are
+    streamed through this endpoint rather than via a bucket URL, so
+    unpublishing a version actually stops serving it.
+
+    The checksum is returned in a header as well as in the manifest, so a
+    client can verify the download without a second request.
     """
     package = _resolve_package(db, identifier)
     version = db.scalar(
@@ -148,14 +192,38 @@ def download_package(identifier: str, db: Session = Depends(get_db)) -> dict:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=(
-                "No published artefact is available for this package. Package "
-                "generation is implemented in Milestone 5."
+                "No published artefact is available for this package. Build and "
+                "publish one with 'python -m app.cli build-package'."
             ),
         )
-    raise HTTPException(
-        status_code=status.HTTP_501_NOT_IMPLEMENTED,
-        detail=(
-            "Artefact streaming is implemented in Milestone 5 together with the "
-            "storage backend and signature verification."
-        ),
+
+    try:
+        payload, _version = read_artefact(db, package_key=package.package_key)
+    except PackagePublishError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
+    except StorageError as exc:
+        # The database says it exists but storage cannot produce it. That is an
+        # operational fault, not a missing package, and the distinction matters
+        # when diagnosing a failing rollout.
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"The package artefact could not be read from storage: {exc}",
+        ) from exc
+
+    filename = f"{package.package_key}-{version.version}.sqlite"
+    return Response(
+        content=payload,
+        media_type="application/vnd.sqlite3",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "X-Package-Version": version.version,
+            "X-Package-Schema-Version": version.schema_version,
+            "X-Checksum-SHA256": version.checksum_sha256 or "",
+            "Content-Length": str(len(payload)),
+            # A published version is immutable, so it may be cached hard; a new
+            # version is a new URL because the filename carries the version.
+            "Cache-Control": "public, max-age=86400, immutable",
+        },
     )

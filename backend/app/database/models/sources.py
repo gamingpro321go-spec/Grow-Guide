@@ -21,7 +21,9 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base, TimestampMixin, UUIDPrimaryKeyMixin
 from app.database.models.enums import (
+    AgriculturalCategory,
     CollectionScope,
+    DocumentStatus,
     JobStatus,
     JobType,
     KnowledgeCategory,
@@ -366,13 +368,33 @@ class SourcePageObservation(Base, UUIDPrimaryKeyMixin, TimestampMixin):
 
 
 class SourceDocument(Base, UUIDPrimaryKeyMixin, TimestampMixin):
-    """A retained document (HTML snapshot or PDF).
+    """A document the platform knows about, and possibly has retained.
 
-    Rows are only created once ``extraction_allowed`` (or stronger) has been
-    recorded for the owning source.
+    A row may exist in two very different conditions, and the difference is
+    the whole point of the permission model:
+
+    * ``status = permission_blocked`` -- the document is *known about* from a
+      discovery audit. No byte of its content has been fetched or stored. This
+      is where every TNAU document sits today.
+    * any other status -- the owning source records ``extraction_allowed``
+      with a legal basis, so content may be retained.
+
+    Original text is stored separately from cleaned text, and a new extraction
+    never overwrites an earlier one: ``revision`` increments and
+    ``supersedes_id`` points back, so a reviewer can always see what changed.
     """
 
     __tablename__ = "source_documents"
+    __table_args__ = (
+        # One canonical document per source URL per revision.
+        UniqueConstraint(
+            "source_id", "url", "revision", name="uq_source_documents_url_revision"
+        ),
+        # Named distinctly from the single-column index that ``index=True``
+        # creates on ``status``, which would otherwise collide.
+        Index("ix_source_documents_source_status", "source_id", "status"),
+        Index("ix_source_documents_lang", "language"),
+    )
 
     source_id: Mapped[uuid.UUID] = mapped_column(
         GUID(),
@@ -402,6 +424,154 @@ class SourceDocument(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     ocr_confidence: Mapped[float | None] = mapped_column(Float)
     unreadable_pages: Mapped[list] = mapped_column(JSONBType, default=list)
     extra: Mapped[dict] = mapped_column(JSONBType, default=dict)
+
+    # --- lifecycle -------------------------------------------------------
+    status: Mapped[DocumentStatus] = mapped_column(
+        Enum(DocumentStatus, native_enum=False, length=40),
+        default=DocumentStatus.DISCOVERED,
+        nullable=False,
+        index=True,
+    )
+    status_reason: Mapped[str | None] = mapped_column(Text)
+    # The job that produced the current extraction.
+    extraction_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        GUID(), ForeignKey("ingestion_jobs.id", ondelete="SET NULL"), index=True
+    )
+    extracted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    extraction_method: Mapped[str | None] = mapped_column(String(40))
+    extraction_version: Mapped[str | None] = mapped_column(String(20))
+    extraction_quality: Mapped[float | None] = mapped_column(Float)
+    extraction_quality_detail: Mapped[dict] = mapped_column(JSONBType, default=dict)
+    extraction_error: Mapped[str | None] = mapped_column(Text)
+    extraction_attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    # --- content ----------------------------------------------------------
+    # Verbatim parser output. Never rewritten by normalisation or by AI.
+    original_text: Mapped[str | None] = mapped_column(Text)
+    # NFC-normalised, de-hyphenated form used for hashing, search and AI input.
+    cleaned_text: Mapped[str | None] = mapped_column(Text)
+    character_count: Mapped[int | None] = mapped_column(Integer)
+    word_count: Mapped[int | None] = mapped_column(Integer)
+    detected_languages: Mapped[dict] = mapped_column(JSONBType, default=dict)
+    needs_ocr: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_scanned: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+    # --- permission snapshot ----------------------------------------------
+    # Recorded at retention time. The live ledger remains authoritative, but a
+    # stored document must be able to evidence the basis it was kept under even
+    # if the grant is later superseded.
+    permission_status_at_extraction: Mapped[str | None] = mapped_column(String(40))
+    permission_basis: Mapped[str | None] = mapped_column(Text)
+    licence: Mapped[str | None] = mapped_column(String(200))
+    licence_url: Mapped[str | None] = mapped_column(String(2048))
+    attribution_text: Mapped[str | None] = mapped_column(Text)
+
+    # --- versioning ---------------------------------------------------------
+    revision: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    supersedes_id: Mapped[uuid.UUID | None] = mapped_column(
+        GUID(), ForeignKey("source_documents.id", ondelete="SET NULL")
+    )
+    is_current: Mapped[bool] = mapped_column(
+        Boolean, default=True, nullable=False, index=True
+    )
+
+    # --- review -------------------------------------------------------------
+    reviewed_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        GUID(), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    review_notes: Mapped[str | None] = mapped_column(Text)
+
+    sections: Mapped[list[DocumentSection]] = relationship(
+        back_populates="document",
+        cascade="all, delete-orphan",
+        order_by="DocumentSection.ordinal",
+    )
+    categories: Mapped[list[DocumentCategory]] = relationship(
+        back_populates="document", cascade="all, delete-orphan"
+    )
+
+
+class DocumentSection(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """One structural block of an extracted document.
+
+    This is what makes a claim citable. A claim points at a section, and the
+    section records its page number, heading path and ordinal, so "section 3.2,
+    page 14 of document X" is a real reference rather than a gesture at a file.
+
+    Tables keep their grid in ``table_data`` rather than being flattened into
+    ``text``: an agronomic table's meaning lives in the row/column pairing.
+    """
+
+    __tablename__ = "document_sections"
+    __table_args__ = (
+        UniqueConstraint("document_id", "ordinal", name="uq_document_sections_ordinal"),
+        Index("ix_document_sections_kind", "document_id", "kind"),
+        Index("ix_document_sections_page", "document_id", "page_number"),
+    )
+
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        GUID(),
+        ForeignKey("source_documents.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    ordinal: Mapped[int] = mapped_column(Integer, nullable=False)
+    # heading | paragraph | list_item | table | caption | reference | quote ...
+    kind: Mapped[str] = mapped_column(String(30), nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    heading_level: Mapped[int | None] = mapped_column(Integer)
+    page_number: Mapped[int | None] = mapped_column(Integer)
+    # "Cultivation > Irrigation": the heading stack this block sits under.
+    section_path: Mapped[str | None] = mapped_column(String(1000), index=True)
+    language: Mapped[str | None] = mapped_column(String(16))
+    # Structured grid for table sections: {headers: [...], rows: [[...]]}.
+    table_data: Mapped[dict] = mapped_column(JSONBType, default=dict)
+    character_count: Mapped[int | None] = mapped_column(Integer)
+    extra: Mapped[dict] = mapped_column(JSONBType, default=dict)
+
+    document: Mapped[SourceDocument] = relationship(back_populates="sections")
+
+
+class DocumentCategory(Base, UUIDPrimaryKeyMixin, TimestampMixin):
+    """One agricultural category assigned to a document.
+
+    Multi-label: a document about groundnut leaf miner is crop cultivation,
+    plant pests and crop protection simultaneously. Each row records the rule
+    version and the terms that matched, so a classification can always be
+    explained and recomputed.
+    """
+
+    __tablename__ = "document_categories"
+    __table_args__ = (
+        UniqueConstraint(
+            "document_id", "category", name="uq_document_categories_document_category"
+        ),
+        # Named distinctly from the single-column index that ``index=True``
+        # creates on ``category``.
+        Index("ix_document_categories_ranked", "category", "confidence"),
+    )
+
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        GUID(),
+        ForeignKey("source_documents.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    category: Mapped[AgriculturalCategory] = mapped_column(
+        Enum(AgriculturalCategory, native_enum=False, length=40),
+        nullable=False,
+        index=True,
+    )
+    confidence: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    # True for the highest-scoring category, for single-label display.
+    is_primary: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    matched_terms: Mapped[list] = mapped_column(JSONBType, default=list)
+    rule_version: Mapped[str | None] = mapped_column(String(20))
+    # "rules" today; "model" once a classifier model is configured.
+    method: Mapped[str] = mapped_column(String(20), default="rules", nullable=False)
+
+    document: Mapped[SourceDocument] = relationship(back_populates="categories")
 
 
 class ImageAsset(Base, UUIDPrimaryKeyMixin, TimestampMixin):
