@@ -31,8 +31,8 @@ from app.api.schemas import (
 )
 from app.auth.dependencies import (
     client_fingerprint,
-    require_admin,
     require_any_user,
+    require_collector,
     require_reviewer,
 )
 from app.database.models import (
@@ -285,7 +285,7 @@ def post_ingest(
     payload: DocumentIngestRequest,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_collector),
 ) -> IngestResultRead:
     """Fetch, store and extract a registered document.
 
@@ -326,7 +326,7 @@ def post_reprocess(
     document_id: uuid.UUID,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_collector),
 ) -> IngestResultRead:
     """Re-extract from the retained original, creating a NEW revision.
 

@@ -266,6 +266,19 @@ MODULES: tuple[ModuleStatus, ...] = (
         detail="Model registry is migrated; provider keys are read from the server environment.",
     ),
     ModuleStatus(
+        key="users-roles",
+        label="Users and Roles",
+        milestone=4,
+        state="available",
+        detail=(
+            "Seven roles separating different kinds of act: collection, "
+            "recording permission, review, high-risk review, publishing and "
+            "administration. No role implies another, administrators do not "
+            "hold high-risk review, and the dashboard renders the same table "
+            "the API enforces."
+        ),
+    ),
+    ModuleStatus(
         key="settings",
         label="System Settings",
         milestone=1,

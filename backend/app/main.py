@@ -25,6 +25,7 @@ from app.api.v1 import research as research_router
 from app.api.v1 import sources as sources_router
 from app.api.v1 import storage as storage_router
 from app.api.v1 import taxonomy as taxonomy_router
+from app.api.v1 import users as users_router
 from app.collectors.permissions import PermissionDeniedError
 from app.collectors.safety import DomainNotAllowedError, SSRFError
 from app.core.config import settings
@@ -171,6 +172,7 @@ app.include_router(graph_router.router, prefix=prefix)
 app.include_router(ai_router.router, prefix=prefix)
 app.include_router(images_router.router, prefix=prefix)
 app.include_router(research_router.router, prefix=prefix)
+app.include_router(users_router.router, prefix=prefix)
 app.include_router(jobs_admin_router.router, prefix=prefix)
 app.include_router(overview_router.router, prefix=prefix)
 app.include_router(packages_router.router, prefix=prefix)

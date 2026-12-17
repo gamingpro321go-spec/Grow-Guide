@@ -5,18 +5,40 @@ import enum
 
 
 class UserRole(str, enum.Enum):
-    """Role-based access control.
+    """Role-based access control, with real separation of duties.
 
-    ``ADMIN`` manages sources, permissions and publishing.
-    ``REVIEWER`` may approve ordinary knowledge records.
-    ``SUBJECT_MATTER_REVIEWER`` is additionally required to approve high-risk
-    veterinary and agro-chemical recommendations.
-    ``VIEWER`` is read-only.
+    These are not seniority tiers with a bit more access each. They separate
+    *different kinds of act*, because the acts carry different risks and
+    should not accumulate in one person by default:
+
+    ``ADMIN``
+        System administration: accounts, roles and configuration.
+    ``DATA_COLLECTOR``
+        Registers sources and runs collection. Cannot grant permission to use
+        a source, cannot approve knowledge and cannot publish -- so the person
+        who wants the data is not the person who decides it may be taken.
+    ``PERMISSION_OFFICER``
+        Records source permissions and their legal basis. Deliberately split
+        from collection: whoever benefits from a grant should not be the one
+        recording that it exists.
+    ``REVIEWER``
+        Works the review queue and approves ordinary knowledge.
+    ``SUBJECT_MATTER_REVIEWER``
+        Additionally required for high-risk veterinary and agro-chemical
+        recommendations, where a wrong dose causes real harm.
+    ``PUBLISHER``
+        Releases approved knowledge as a package. Approving content and
+        releasing it are different acts, so one role does not do both.
+    ``VIEWER``
+        Read-only.
     """
 
     ADMIN = "admin"
+    DATA_COLLECTOR = "data_collector"
+    PERMISSION_OFFICER = "permission_officer"
     REVIEWER = "reviewer"
     SUBJECT_MATTER_REVIEWER = "subject_matter_reviewer"
+    PUBLISHER = "publisher"
     VIEWER = "viewer"
 
 

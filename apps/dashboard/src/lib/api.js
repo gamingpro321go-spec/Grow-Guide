@@ -245,5 +245,15 @@ export const api = {
   citeStudy: (id, payload) =>
     request(`/research/studies/${id}/cite`, { method: 'POST', body: payload }),
 
+  // --- Users and roles ---------------------------------------------------
+  roleMatrix: () => request('/users/roles'),
+  userList: (params = {}) => request(`/users?${new URLSearchParams(params)}`),
+  userDetail: (id) => request(`/users/${id}`),
+  myCapabilities: () => request('/users/me/capabilities'),
+  updateUser: (id, payload) => request(`/users/${id}`, { method: 'PATCH', body: payload }),
+  resetUserPassword: (id, payload) =>
+    request(`/users/${id}/password`, { method: 'POST', body: payload }),
+  createUser: (payload) => request('/auth/users', { method: 'POST', body: payload }),
+
   packages: () => request('/packages'),
 }

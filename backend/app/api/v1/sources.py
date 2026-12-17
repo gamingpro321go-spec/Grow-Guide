@@ -21,7 +21,12 @@ from app.api.schemas import (
     UrlIntakeRequest,
     UrlIntakeResponse,
 )
-from app.auth.dependencies import client_fingerprint, require_admin, require_any_user
+from app.auth.dependencies import (
+    client_fingerprint,
+    require_any_user,
+    require_collector,
+    require_permission_officer,
+)
 from app.collectors.permissions import Capability, evaluate, permission_gaps
 from app.collectors.urls import InvalidUrlError
 from app.database.models import (
@@ -112,7 +117,9 @@ def create_source(
     payload: SourceCreate,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    # Registering a source is collection work, not administration. A new
+    # source always starts with no grant, so this cannot confer any rights.
+    current_user: User = Depends(require_collector),
 ) -> SourceDetail:
     existing = db.scalar(
         select(KnowledgeSource).where(KnowledgeSource.base_url == payload.base_url)
@@ -185,7 +192,7 @@ def update_source(
     payload: SourceUpdate,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_collector),
 ) -> SourceDetail:
     source = _load_source(db, source_id)
     changes = payload.model_dump(exclude_unset=True)
@@ -236,7 +243,9 @@ def create_permission(
     payload: PermissionCreate,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    # Deliberately NOT require_collector: whoever wants the data must not be
+    # the one recording that it may be taken.
+    current_user: User = Depends(require_permission_officer),
 ) -> SourceDetail:
     """Record a permission grant.
 
@@ -393,7 +402,7 @@ def submit_urls(
     payload: UrlIntakeRequest,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_collector),
 ) -> UrlIntakeResponse:
     """Submit URLs for a source, individually or in bulk.
 
@@ -469,7 +478,7 @@ def register_documents(
     payload: RegisterDocumentsRequest,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_collector),
 ) -> RegisterDocumentsResponse:
     """Create a document row for every known URL of this source.
 

@@ -56,6 +56,7 @@ export const NAV_SECTIONS = [
     heading: 'Administration',
     items: [
       { to: '/ai-configuration', label: 'AI Configuration', key: 'ai-configuration' },
+      { to: '/users', label: 'Users and Roles', key: 'users-roles' },
       { to: '/settings', label: 'System Settings', key: 'settings' },
       { to: '/audit-logs', label: 'Audit Logs', key: 'audit-logs' },
     ],

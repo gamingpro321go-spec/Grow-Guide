@@ -25,6 +25,7 @@ import SourceIngestion from './pages/SourceIngestion.jsx'
 import Species from './pages/Species.jsx'
 import SystemSettings from './pages/SystemSettings.jsx'
 import UrlHistory from './pages/UrlHistory.jsx'
+import UsersAndRoles from './pages/UsersAndRoles.jsx'
 import WebsiteCollector from './pages/WebsiteCollector.jsx'
 
 function RequireAuth({ children }) {
@@ -204,6 +205,7 @@ export default function App() {
         <Route path="/urls/:pageId" element={<UrlHistory />} />
         <Route path="/packages" element={<Packages />} />
         <Route path="/settings" element={<SystemSettings />} />
+        <Route path="/users" element={<UsersAndRoles />} />
         <Route path="/audit-logs" element={<AuditLogs />} />
         {PENDING_MODULES.map((module) => (
           <Route

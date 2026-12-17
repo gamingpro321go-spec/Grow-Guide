@@ -50,8 +50,14 @@ class UserRead(ORMModel):
     full_name: str | None = None
     role: UserRole
     is_active: bool
+    # Recorded for subject-matter reviewers, e.g. a veterinary registration
+    # number. Never a password or any secret.
     qualification: str | None = None
     last_login_at: datetime | None = None
+    created_at: datetime | None = None
+    # Derived from the role table, so the dashboard shows what the backend
+    # will actually accept rather than its own idea of it.
+    capabilities: list[str] = Field(default_factory=list)
 
 
 class UserCreate(BaseModel):
@@ -1681,3 +1687,65 @@ class ResearchStatisticsResponse(BaseModel):
     cited_by_claims: int
     uncited: int
     by_evidence_class: dict[str, int] = Field(default_factory=dict)
+
+
+# --- Users and roles ------------------------------------------------------
+
+
+class UserUpdateRequest(BaseModel):
+    """Change a user's details. The password is NOT changeable here.
+
+    Password changes go through their own endpoint so an account edit cannot
+    quietly reset someone's credentials as a side effect.
+    """
+
+    full_name: str | None = Field(default=None, max_length=200)
+    role: UserRole | None = None
+    is_active: bool | None = None
+    qualification: str | None = Field(default=None, max_length=500)
+    # Mandatory: a role or activation change is an access-control decision and
+    # the reason belongs in the audit trail.
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class UserPasswordResetRequest(BaseModel):
+    """Set a new password for another account.
+
+    The new password is supplied by the administrator and never returned,
+    logged or echoed anywhere.
+    """
+
+    new_password: str = Field(min_length=12, max_length=72)
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class RoleCapabilityRead(BaseModel):
+    role: str
+    label: str
+    description: str
+    capabilities: list[str] = Field(default_factory=list)
+    missing: list[str] = Field(default_factory=list)
+    users: int = 0
+
+
+class CapabilityDescriptionRead(BaseModel):
+    capability: str
+    description: str
+    roles: list[str] = Field(default_factory=list)
+
+
+class RoleMatrixResponse(BaseModel):
+    """The whole access-control table, generated from one source."""
+
+    roles: list[RoleCapabilityRead] = Field(default_factory=list)
+    capabilities: list[CapabilityDescriptionRead] = Field(default_factory=list)
+    # Stated explicitly because it is the least obvious and most important
+    # rule: a system administrator is not a veterinary authority.
+    notes: list[str] = Field(default_factory=list)
+
+
+class UserListResponse(BaseModel):
+    items: list[UserRead]
+    total: int
+    # Guards against locking everyone out of administration.
+    active_admins: int

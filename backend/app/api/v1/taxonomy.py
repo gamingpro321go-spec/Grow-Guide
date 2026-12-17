@@ -27,7 +27,11 @@ from app.api.schemas import (
     TaxonomyImportRead,
     TaxonomySourceReference,
 )
-from app.auth.dependencies import client_fingerprint, require_admin, require_any_user
+from app.auth.dependencies import (
+    client_fingerprint,
+    require_any_user,
+    require_collector,
+)
 from app.database.models import (
     Species,
     SpeciesName,
@@ -237,7 +241,8 @@ def start_import(
     payload: SpeciesImportRequest,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    # Importing a public taxonomy is collection work.
+    current_user: User = Depends(require_collector),
 ) -> SpeciesImportResult:
     """Import accepted species from the GBIF Backbone Taxonomy (CC0 1.0).
 
