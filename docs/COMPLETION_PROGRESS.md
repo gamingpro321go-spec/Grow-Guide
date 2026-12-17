@@ -42,8 +42,8 @@ Run before building anything, per the financial constraint.
 | 0 | Baseline + backup | **done** |
 | 1 | Knowledge graph | **done** |
 | 2 | AI intelligence (local-first) | **done** |
-| 3 | Image intelligence | in progress |
-| 4 | Research intelligence | pending |
+| 3 | Image intelligence | **done** |
+| 4 | Research intelligence | in progress |
 | 5 | Admin / users / roles | pending |
 | 6 | Dashboard completion | pending |
 | 7 | Main-app integration | pending |
@@ -208,4 +208,80 @@ Run before building anything, per the financial constraint.
   rather than calling this live.
 - Live checks confirmed the model copies `120 kg/ha` verbatim, cites `[1]`, and
   refuses a cotton question when only paddy passages are supplied.
+
+## Module Three -- Image intelligence (complete)
+
+| Metric | After Module Two | After Module Three |
+|---|---|---|
+| Backend tests | 1092 | **1154** |
+| API routes | 114 | **123** |
+| Dashboard pages | 21 | **22** |
+| Migration head | `d613dfcfb09a` | `4373395103ed` (applied, zero drift) |
+| New dependencies | -- | **none** |
+
+### What was built
+
+- `backend/app/images/hashing.py` -- difference hash and average hash on
+  Pillow alone. `imagehash` would have pulled in numpy and scipy, neither of
+  which is installed, so they are implemented directly: ~20 lines, no install
+  on the deployment host, fully testable.
+- `backend/app/images/service.py` -- registration, analysis, duplicate
+  proposals, review, search, statistics.
+- `backend/app/api/v1/images.py` -- 9 endpoints.
+- `apps/dashboard/src/pages/ImageLibrary.jsx` -- library, duplicate candidates
+  and a retention-permission panel.
+- `ImageAsset` extended with the fingerprint, review and duplicate fields.
+- 41 service/hashing tests, 21 API tests.
+
+### Decisions worth remembering
+
+- **Recording that an image exists is discovery; keeping the file is not.** A
+  URL, caption and alt text are metadata about a page. The binary needs a
+  separate image-level grant *with a recorded legal basis*, and even
+  `redistribution_allowed` for the text does not carry it -- the copyright in a
+  photograph is usually held by someone other than the site publishing it.
+- **Fingerprinting is a measurement, not a copy.** `store_binary=false`
+  records dimensions, format and hashes without retaining the file, so an
+  image can be deduplicated without being kept.
+- **No classifier is bundled.** Nothing is auto-labelled. A "92% confident
+  this is blast" output from an unverified model is exactly what this platform
+  exists to avoid.
+- **Duplicates are proposed, never merged.** A confirmed duplicate keeps its
+  row with `duplicate_of_id` set.
+- **Thumbnails are not rendered from the source URL.** Doing so would make the
+  operator's browser fetch the picture from the source site on every page
+  view -- traffic that source never agreed to, from the very screen used to
+  decide whether the material may be used at all.
+
+### Bugs found while building this
+
+1. **Featureless images poisoned deduplication.** Running real images through
+   the hash showed a solid colour produces `0000000000000000`, so every blank
+   placeholder, spacer and "image not available" tile would be proposed as a
+   duplicate of every other one. Added a structure check; such rows fall back
+   to exact `sha256` matching only.
+2. **Two implementations of one permission decision.** The image service
+   evaluated the permission status against its own `extra` flag, which was
+   *weaker* than the storage gate: it ignored the recorded legal basis and the
+   grant expiry, so it reported retention as permitted and was then refused at
+   the point of writing. It now delegates to the same `check_capability` the
+   storage layer uses, and the flag key matches the canonical
+   `image_level_permission`.
+3. **The migration ran on PostgreSQL and failed on SQLite.** Autogenerate
+   emitted bare `create_foreign_key` and `alter_column`, which SQLite refuses.
+   Rewritten with `batch_alter_table`; the existing migration guard test caught
+   it.
+4. **Route ordering.** `/images/duplicates/candidates` was declared after
+   `/images/{image_id}`, so it would have been swallowed by the UUID path and
+   returned 422. Reordered, with a test pinning it.
+5. **NOT NULL columns with no server default** would have failed on any
+   deployment whose `image_assets` table already held rows. Defaults added for
+   the backfill, then dropped.
+
+### Measured behaviour
+
+- The same photograph resized to 65% and re-saved as JPEG quality 70 hashes to
+  a Hamming distance of **0**; two different photographs differ by **28**. The
+  threshold of 10 sits comfortably between them, and both figures come from
+  real encode/resize round trips in the test suite, not assertion.
 

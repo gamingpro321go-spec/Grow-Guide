@@ -212,5 +212,18 @@ export const api = {
   aiExtractDocument: (documentId, payload) =>
     request(`/ai/documents/${documentId}/extract`, { method: 'POST', body: payload }),
 
+  // --- Image intelligence ------------------------------------------------
+  imageStatistics: () => request('/images/statistics'),
+  images: (params = {}) => request(`/images?${new URLSearchParams(params)}`),
+  image: (id) => request(`/images/${id}`),
+  imageRetention: (sourceId) => request(`/images/retention/${sourceId}`),
+  imageDuplicates: (params = {}) =>
+    request(`/images/duplicates/candidates?${new URLSearchParams(params)}`),
+  registerImage: (payload) => request('/images', { method: 'POST', body: payload }),
+  reviewImage: (id, payload) =>
+    request(`/images/${id}/review`, { method: 'POST', body: payload }),
+  markImageDuplicate: (id, payload) =>
+    request(`/images/${id}/duplicate-of`, { method: 'POST', body: payload }),
+
   packages: () => request('/packages'),
 }

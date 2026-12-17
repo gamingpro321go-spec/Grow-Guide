@@ -10,6 +10,7 @@ import DocumentDetail from './pages/DocumentDetail.jsx'
 import EvidenceReview from './pages/EvidenceReview.jsx'
 import Documents from './pages/Documents.jsx'
 import IngestionJobs from './pages/IngestionJobs.jsx'
+import ImageLibrary from './pages/ImageLibrary.jsx'
 import Inventory from './pages/Inventory.jsx'
 import JobDetail from './pages/JobDetail.jsx'
 import JobQueue from './pages/JobQueue.jsx'
@@ -203,6 +204,7 @@ export default function App() {
         <Route path="/species" element={<Species />} />
         <Route path="/knowledge-graph" element={<KnowledgeGraph />} />
         <Route path="/ai" element={<AiIntelligence />} />
+        <Route path="/images" element={<ImageLibrary />} />
         <Route path="/review-queue" element={<EvidenceReview />} />
         <Route path="/jobs" element={<IngestionJobs />} />
         <Route path="/job-queue" element={<JobQueue />} />

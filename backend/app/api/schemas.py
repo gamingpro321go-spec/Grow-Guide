@@ -1429,3 +1429,117 @@ class AiExtractionResponse(BaseModel):
     written_entities: int
     written_relationships: int
     verification_notice: str
+
+
+# --- Image intelligence ---------------------------------------------------
+
+
+class ImageAssetRead(ORMModel):
+    id: uuid.UUID
+    source_id: uuid.UUID
+    document_id: uuid.UUID | None = None
+    image_url: str
+    source_page_url: str | None = None
+    caption: str | None = None
+    alt_text: str | None = None
+    attribution: str | None = None
+    licence: str | None = None
+    # "unknown" until someone records otherwise. Discovery is not permission.
+    reuse_permission: str
+    is_downloaded: bool
+    storage_key: str | None = None
+
+    # Null until the binary has been analysed. Null is how "not analysed" is
+    # distinguished from "analysed and found to be 0x0".
+    content_sha256: str | None = None
+    difference_hash: str | None = None
+    average_hash: str | None = None
+    width: int | None = None
+    height: int | None = None
+    image_format: str | None = None
+    colour_mode: str | None = None
+    size_bytes: int | None = None
+    has_exif: bool = False
+    is_featureless: bool = False
+    analysed_at: datetime | None = None
+    analysis_error: str | None = None
+
+    verification_status: VerificationStatus
+    reviewed_at: datetime | None = None
+    review_notes: str | None = None
+    subject_label: str | None = None
+    duplicate_of_id: uuid.UUID | None = None
+    created_at: datetime
+
+
+class ImageListResponse(BaseModel):
+    items: list[ImageAssetRead]
+    total: int
+    limit: int
+    offset: int
+
+
+class ImageRegisterRequest(BaseModel):
+    """Record that an image exists. The binary is not fetched."""
+
+    source_id: uuid.UUID
+    image_url: str = Field(min_length=1, max_length=2048)
+    document_id: uuid.UUID | None = None
+    source_page_url: str | None = Field(default=None, max_length=2048)
+    caption: str | None = Field(default=None, max_length=5000)
+    alt_text: str | None = Field(default=None, max_length=5000)
+    attribution: str | None = Field(default=None, max_length=2000)
+    licence: str | None = Field(default=None, max_length=200)
+
+
+class ImageReviewRequest(BaseModel):
+    verified: bool
+    expert: bool = False
+    subject_label: str | None = Field(default=None, max_length=300)
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class ImageDuplicateRequest(BaseModel):
+    """Record a reviewer's decision that this image duplicates another."""
+
+    original_image_id: uuid.UUID
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class ImageDuplicateGroupRead(BaseModel):
+    # exact = byte-identical; near = perceptually close, needs confirming.
+    kind: Literal["exact", "near"]
+    reason: str
+    image_ids: list[str]
+    distance: int | None = None
+
+
+class ImageDuplicateListResponse(BaseModel):
+    items: list[ImageDuplicateGroupRead]
+    total: int
+    threshold: int
+
+
+class ImageRetentionResponse(BaseModel):
+    """Whether this source's image binaries may be kept at all."""
+
+    source_id: uuid.UUID
+    may_retain: bool
+    reason: str
+    image_grant_recorded: bool
+
+
+class ImageStatisticsResponse(BaseModel):
+    total: int
+    analysed: int
+    metadata_only: int
+    binaries_retained: int
+    analysis_failures: int
+    # Blank or solid-colour images, excluded from perceptual deduplication.
+    featureless: int
+    # Field photographs often carry GPS; surfaced for a retention decision.
+    with_exif: int
+    confirmed_duplicates: int
+    awaiting_review: int
+    by_verification_status: dict[str, int] = Field(default_factory=dict)
+    by_format: dict[str, int] = Field(default_factory=dict)

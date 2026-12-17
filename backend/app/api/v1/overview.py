@@ -184,6 +184,18 @@ MODULES: tuple[ModuleStatus, ...] = (
         detail="Research findings are kept separate from extension recommendations.",
     ),
     ModuleStatus(
+        key="image-library",
+        label="Image Library",
+        milestone=4,
+        state="available",
+        detail=(
+            "Image metadata, perceptual fingerprints and duplicate detection. "
+            "Recording that an image exists needs only discovery; retaining the "
+            "binary needs a separate image-level grant with a recorded legal "
+            "basis. No classifier is bundled, so nothing is auto-labelled."
+        ),
+    ),
+    ModuleStatus(
         key="duplicates",
         label="Duplicate Detection",
         milestone=4,

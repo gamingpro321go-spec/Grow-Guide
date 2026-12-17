@@ -15,6 +15,7 @@ from app.api.v1 import auth as auth_router
 from app.api.v1 import documents as documents_router
 from app.api.v1 import evidence as evidence_router
 from app.api.v1 import graph as graph_router
+from app.api.v1 import images as images_router
 from app.api.v1 import ingestion as ingestion_router
 from app.api.v1 import jobs_admin as jobs_admin_router
 from app.api.v1 import mobile as mobile_router
@@ -167,6 +168,7 @@ app.include_router(taxonomy_router.router, prefix=prefix)
 app.include_router(evidence_router.router, prefix=prefix)
 app.include_router(graph_router.router, prefix=prefix)
 app.include_router(ai_router.router, prefix=prefix)
+app.include_router(images_router.router, prefix=prefix)
 app.include_router(jobs_admin_router.router, prefix=prefix)
 app.include_router(overview_router.router, prefix=prefix)
 app.include_router(packages_router.router, prefix=prefix)
