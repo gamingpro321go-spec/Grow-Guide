@@ -27,6 +27,7 @@ from app.database.models.enums import (
     EvidenceClass,
     EvidenceStance,
     EvidenceStrength,
+    JobState,
     JobStatus,
     JobType,
     KnowledgeCategory,
@@ -38,8 +39,10 @@ from app.database.models.enums import (
     TranslationStatus,
     UserRole,
     VerificationStatus,
+    WorkerState,
 )
 from app.database.models.evidence import ClaimRevision, EvidenceEvent, EvidenceRecord
+from app.database.models.jobs import BackgroundJob, JobEvent, WorkerRegistration
 from app.database.models.knowledge import (
     KnowledgeClaim,
     KnowledgeRecord,
@@ -147,7 +150,12 @@ __all__ = [
     "EvidenceRecord",
     "EvidenceEvent",
     "ClaimRevision",
+    "JobState",
     "JobStatus",
+    "BackgroundJob",
+    "JobEvent",
+    "WorkerRegistration",
+    "WorkerState",
     "JobType",
     "KnowledgeCategory",
     "PackageStatus",

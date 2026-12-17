@@ -60,6 +60,42 @@ class KnowledgeCategory(str, enum.Enum):
     OTHER = "other"
 
 
+class JobState(str, enum.Enum):
+    """Lifecycle of a durable background job.
+
+    ``DEAD_LETTERED`` is distinct from ``FAILED``: a failed job may still be
+    retried automatically, whereas a dead-lettered one has exhausted its
+    attempts and needs a person to look at it.
+    """
+
+    QUEUED = "queued"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+    RETRYING = "retrying"
+    CANCELLED = "cancelled"
+    DEAD_LETTERED = "dead_lettered"
+
+    @classmethod
+    def terminal(cls) -> frozenset[JobState]:
+        """States from which a job will not run again on its own."""
+        return frozenset({cls.COMPLETED, cls.CANCELLED, cls.DEAD_LETTERED})
+
+    @classmethod
+    def runnable(cls) -> frozenset[JobState]:
+        return frozenset({cls.QUEUED, cls.RETRYING})
+
+
+class WorkerState(str, enum.Enum):
+    STARTING = "starting"
+    IDLE = "idle"
+    BUSY = "busy"
+    DRAINING = "draining"
+    STOPPED = "stopped"
+    #: No heartbeat within the expected window; its leases are reclaimable.
+    LOST = "lost"
+
+
 class JobType(str, enum.Enum):
     DISCOVERY_AUDIT = "discovery_audit"
     CONTENT_EXTRACTION = "content_extraction"

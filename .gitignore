@@ -54,3 +54,4 @@ keystore.properties
 # --- Local backups and dumps -------------------------------------------------
 _backups/
 *.csv.gz
+ADMIN_PASSWORD.txt
