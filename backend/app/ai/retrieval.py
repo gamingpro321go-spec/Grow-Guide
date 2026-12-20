@@ -123,6 +123,22 @@ def permitted_source_ids(db: Session) -> set:
     return allowed
 
 
+def redistributable_source_ids(db: Session) -> set:
+    """Sources whose material may be served to a farmer's phone.
+
+    A much narrower gate than :func:`permitted_source_ids`. ``extract_content``
+    lets the platform derive from a source internally; sending that text to an
+    app installed on someone's phone is redistribution, and needs its own
+    recorded grant. Conflating the two would quietly turn an internal
+    processing permission into a public one.
+    """
+    allowed = set()
+    for source in db.scalars(select(KnowledgeSource)):
+        if Capability.REDISTRIBUTE in granted_capabilities(source.permission_status):
+            allowed.add(source.id)
+    return allowed
+
+
 def search_sections(
     db: Session,
     *,
@@ -131,6 +147,7 @@ def search_sections(
     document_id=None,
     source_id=None,
     enforce_permissions: bool = True,
+    redistributable_only: bool = False,
 ) -> list[Passage]:
     """Rank stored sections against a question.
 
@@ -147,7 +164,11 @@ def search_sections(
     if document_id is not None:
         conditions.append(DocumentSection.document_id == document_id)
     if enforce_permissions:
-        allowed = permitted_source_ids(db)
+        allowed = (
+            redistributable_source_ids(db)
+            if redistributable_only
+            else permitted_source_ids(db)
+        )
         if not allowed:
             return []
         allowed_docs = select(SourceDocument.id).where(

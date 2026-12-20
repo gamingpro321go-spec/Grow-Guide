@@ -46,8 +46,8 @@ Run before building anything, per the financial constraint.
 | 4 | Research intelligence | **done** |
 | 5 | Admin / users / roles | **done** |
 | 6 | Dashboard completion | **done** |
-| 7 | Main-app integration | in progress |
-| 8 | Free worker execution model | pending |
+| 7 | Main-app integration | **done** |
+| 8 | Free worker execution model | **done** |
 
 ## Log
 
@@ -482,4 +482,91 @@ is the one failure the inventory exists to prevent.
 | Language management | planned | The translation model exists; no pipeline or API does. |
 | AI configuration | in progress | Availability and model status are real; editing a model registry is not. |
 | Knowledge packages | in progress | Packages and versions list from real rows and the Android client reads them, but generating one is part of publishing. |
+
+## Module Eight -- Free-tier worker execution model (complete)
+
+A free Render plan has no background worker, and the free web service sleeps
+after about fifteen minutes of inactivity. There is therefore no process that
+can be relied on to be awake. The module is mostly about saying so.
+
+### What was built
+
+- `backend/app/workers/inline.py` -- a **bounded drain**: up to 5 jobs, 25
+  seconds, then stop. It reuses the same `Worker` the standalone runner uses,
+  so a job behaves identically either way: same lease, same heartbeat, same
+  recovery.
+- `GET /jobs-queue/maintenance/execution-model` -- an honest description of
+  what is and is not guaranteed, readable by any signed-in user.
+- `POST /jobs-queue/maintenance/drain` -- an operator-triggered bounded drain.
+- An opt-in startup drain (`JOBS_DRAIN_ON_STARTUP`, default off), wrapped so a
+  failure can never stop the API coming up.
+- The Job Queue page now states the execution model unconditionally, and has a
+  "Drain now" button.
+- 17 tests.
+
+### What is claimed, and what is refused
+
+Guaranteed: **durability, not timeliness.** The queue is PostgreSQL rows, so
+nothing is lost across a restart or a sleep, and a job interrupted mid-run is
+reclaimed when its lease lapses -- tested by forcing a lease to expire and
+confirming the job returns as `RETRYING` with its backoff intact, rather than
+sitting in `RUNNING` for ever.
+
+Explicitly **not** guaranteed, and stated in the API response and on the
+dashboard: that any job runs within a particular time, that the queue is ever
+drained without someone asking, or that anything is scheduled.
+
+**No background thread was added.** A thread inside a web process that sleeps
+would show a healthy "running" worker on the dashboard while having been
+unconscious for hours. A queue that is honestly idle is more useful than one
+that lies about being alive. There is a test asserting that this reasoning is
+what the API tells the operator.
+
+The drain is bounded on both job count and wall clock, and the endpoint caps
+`max_jobs` at 25, because a request handler that can be made to run an
+unbounded queue is a request handler that times out.
+
+## Module Seven -- Main-app integration (complete)
+
+The Android app already installed offline SQLite packages. What it had no way
+to reach was the platform's live knowledge, and a grower without a provider API
+key got nothing at all -- `Ask` bounced them to Settings.
+
+### What was built
+
+- `POST /mobile/ask` -- grounded answers with citations, unauthenticated.
+- `GET /mobile/graph/entities` and `/mobile/graph/entities/{id}/related` --
+  verified graph browsing.
+- `android/src/foundry.js` -- the client for all of it, holding no credential.
+- `android/src/screens/Ask.js` -- when there is no provider key but a knowledge
+  server is configured, the question goes there instead of bouncing to
+  Settings. Citations render under the answer.
+
+### The two gates that make an unauthenticated surface safe
+
+1. **Redistribution, not extraction.** `extract_content` permits internal
+   processing; sending that text to an app on someone's phone is
+   redistribution and needs its own recorded grant. A new
+   `redistributable_source_ids()` gate enforces this, and the first test in
+   `test_mobile_intelligence.py` confirms that a source with
+   `extraction_allowed` contributes **nothing** to a mobile answer. Conflating
+   the two would have turned an internal permission into a public one by
+   accident.
+2. **Human-verified only.** Machine-extracted graph candidates are excluded
+   entirely. A candidate awaiting review is not knowledge, and the phone has no
+   way to show that distinction usefully.
+
+Also enforced: a model is never consulted when nothing was retrieved (tested by
+making the provider raise if called), relationship *conditions* are passed
+through so a rate recorded for one region is not presented as universal, and
+the app is told plainly when a photo could not be used rather than having it
+silently dropped.
+
+### Verification note
+
+The Android code was syntax-checked as JSX with esbuild -- all 27 modules parse
+cleanly. `expo lint` could **not** be run: this checkout has no
+`android/node_modules`, so ESLint cannot resolve its own config. That is an
+environment gap, not a result, and it is recorded here rather than reported as
+a pass.
 

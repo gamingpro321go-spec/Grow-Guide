@@ -177,8 +177,16 @@ def answer_question(
     document_id=None,
     source_id=None,
     allow_generation: bool = True,
+    redistributable_only: bool = False,
+    verified_claims_only: bool = False,
 ) -> Answer:
-    """Answer from stored, permitted material only."""
+    """Answer from stored, permitted material only.
+
+    ``redistributable_only`` narrows the source gate from "may be processed
+    internally" to "may be sent to someone else's device". The mobile API sets
+    it, because serving extracted text to an installed app is redistribution
+    and needs its own recorded grant.
+    """
     question = (question or "").strip()
     if not question:
         return Answer(
@@ -189,10 +197,18 @@ def answer_question(
         )
 
     passages = retrieval.search_sections(
-        db, query=question, limit=limit, document_id=document_id, source_id=source_id
+        db,
+        query=question,
+        limit=limit,
+        document_id=document_id,
+        source_id=source_id,
+        redistributable_only=redistributable_only,
     )
     claims = [
-        _claim_summary(c) for c in retrieval.search_claims(db, query=question, limit=5)
+        _claim_summary(c)
+        for c in retrieval.search_claims(
+            db, query=question, limit=5, verified_only=verified_claims_only
+        )
     ]
 
     if not passages:

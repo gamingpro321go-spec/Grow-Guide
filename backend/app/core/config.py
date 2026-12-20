@@ -66,6 +66,10 @@ class Settings(BaseSettings):
     # When true, jobs run inline in the API process. Required for local use
     # without Redis; never enable in production.
     jobs_run_inline: bool = True
+    # Take a few queued jobs when the process starts. Off by default: in tests
+    # and in local development a startup drain would run work nobody asked for,
+    # and on a free host the operator may prefer to trigger it explicitly.
+    jobs_drain_on_startup: bool = False
 
     # --- Storage ---------------------------------------------------------
     # 'local' keeps development and the test suite working with no cloud

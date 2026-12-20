@@ -45,6 +45,29 @@ async def lifespan(app: FastAPI):
         raise RuntimeError(
             "SECRET_KEY must be set to a strong value in production."
         )
+
+    # There is no background worker on a free plan, so the only chance to take
+    # queued work is while this process happens to be awake. A startup drain is
+    # bounded and opt-in; a failure here must never stop the API coming up,
+    # because the queue is durable and the work is still there afterwards.
+    if settings.jobs_drain_on_startup:
+        try:
+            from app.workers.inline import drain_once
+
+            result = drain_once()
+            logger.info(
+                "Startup drain: %s job(s) in %.1fs, stopped because %s, %s still ready.",
+                result.jobs_processed,
+                result.duration_seconds,
+                result.stopped_because,
+                result.queue_remaining,
+            )
+        except Exception:
+            logger.exception(
+                "Startup drain failed. The API is starting anyway; queued work "
+                "is durable and remains in the queue."
+            )
+
     yield
     engine.dispose()
 

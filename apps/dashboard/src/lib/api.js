@@ -131,6 +131,11 @@ export const api = {
     request(`/jobs-queue/${id}/cancel`, { method: 'POST', body: payload }),
   retryQueueJob: (id) => request(`/jobs-queue/${id}/retry`, { method: 'POST' }),
   sweepQueue: () => request('/jobs-queue/maintenance/sweep', { method: 'POST' }),
+  queueExecutionModel: () => request('/jobs-queue/maintenance/execution-model'),
+  drainQueue: (params = {}) =>
+    request(`/jobs-queue/maintenance/drain?${new URLSearchParams(params)}`, {
+      method: 'POST',
+    }),
 
   // --- Claims and evidence (Module 1) ------------------------------------
   claims: (params = {}) => request(`/claims?${new URLSearchParams(params)}`),

@@ -23,7 +23,6 @@ from app.knowledge import graph as g
 from app.research import service as research
 from tests.images.test_hashing import encode, structured
 
-
 # --- empty state ----------------------------------------------------------
 
 

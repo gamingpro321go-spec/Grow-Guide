@@ -226,6 +226,8 @@ export default function JobQueue() {
 
   const stats = useApi(() => api.queueStatistics(), [])
   const workers = useApi(() => api.queueWorkers(), [])
+  const execution = useApi(() => api.queueExecutionModel(), [])
+  const [drainResult, setDrainResult] = useState(null)
   const jobs = useApi(
     () =>
       api.queueJobs({
@@ -239,6 +241,7 @@ export default function JobQueue() {
   function reloadAll() {
     stats.reload()
     workers.reload()
+    execution.reload()
     jobs.reload()
   }
 
@@ -285,19 +288,71 @@ export default function JobQueue() {
               Run recovery sweep
             </button>
           ) : null}
+          {isAdmin ? (
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={async () => {
+                setDrainResult(null)
+                setDrainResult(await api.drainQueue())
+                reloadAll()
+              }}
+            >
+              Drain now
+            </button>
+          ) : null}
         </div>
       </header>
+
+      {/* How work actually gets run here. Shown unconditionally rather than
+          only when something looks wrong: an operator who does not know this
+          deployment has no background worker will read every queue figure
+          below incorrectly. */}
+      {execution.data && !execution.data.continuous_processing ? (
+        <div className="rounded-lg border border-sky-200 bg-sky-50 p-4">
+          <p className="text-sm font-semibold text-sky-900">
+            This deployment has no background worker
+          </p>
+          <p className="mt-1 text-sm text-sky-800">
+            Queued work runs only while this service is awake, in bounded drains of up to{' '}
+            {execution.data.max_jobs_per_drain} job(s). Nothing is lost — the queue is database
+            rows, and a job interrupted by the service sleeping is reclaimed when its lease
+            lapses — but <strong>no job is guaranteed to run within any particular time</strong>,
+            and there is no scheduler.
+          </p>
+          <ul className="mt-2 space-y-1 text-xs text-sky-800">
+            {execution.data.to_get_continuous_processing?.map((line) => (
+              <li key={line}>— {line}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {drainResult ? (
+        <div className="rounded-lg border border-foundry-200 bg-foundry-50 px-4 py-3 text-sm text-foundry-800">
+          Drain: {drainResult.jobs_processed} job(s) in {drainResult.duration_seconds}s, stopped
+          because {humanise(drainResult.stopped_because).toLowerCase()}.
+          {drainResult.recovered_stale > 0
+            ? ` ${drainResult.recovered_stale} stale job(s) reclaimed first.`
+            : ''}
+          {drainResult.warnings?.map((warning) => (
+            <p key={warning} className="mt-1 text-amber-800">
+              {warning}
+            </p>
+          ))}
+        </div>
+      ) : null}
 
       {noWorkers ? (
         <div className="rounded-lg border border-amber-200 bg-amber-50 p-4">
           <p className="text-sm font-semibold text-amber-900">
-            Jobs are waiting but no worker is alive
+            Jobs are waiting and nothing is consuming the queue
           </p>
           <p className="mt-1 text-sm text-amber-800">
-            {formatNumber(s.ready_now)} job(s) are ready to run and nothing is consuming the
-            queue. Start a worker with{' '}
-            <code className="font-mono">python -m app.workers.runner</code>, or check the
-            worker service on your host.
+            {formatNumber(s.ready_now)} job(s) are ready to run. Use “Drain now” to take a
+            bounded batch, start a worker with{' '}
+            <code className="font-mono">python -m app.workers.runner</code> on a machine that
+            stays awake, or leave them: they are durable and will keep.
           </p>
         </div>
       ) : null}

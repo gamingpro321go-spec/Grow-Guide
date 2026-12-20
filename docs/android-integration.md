@@ -217,3 +217,55 @@ Acceptance checks to run on the device, in order:
 7. Install it, then **Go back to previous version**; `1.0.0` returns.
 8. Corrupt a download (stop mid-transfer); the install is refused and the previous
    pack still works.
+
+## Live queries (added in Module Seven)
+
+Alongside offline packages, the app can query a Foundry server directly through
+three unauthenticated endpoints. `android/src/foundry.js` is the client; it
+holds no credential of any kind.
+
+| Endpoint | Returns |
+|---|---|
+| `POST /api/v1/mobile/ask` | A grounded answer with its citations, or an explicit "nothing collected covers this". |
+| `GET /api/v1/mobile/graph/entities` | Verified graph entities, searchable by name and type. |
+| `GET /api/v1/mobile/graph/entities/{id}/related` | Verified relationships, each with its applicability conditions. |
+
+### Why these are safe to serve without authentication
+
+Two gates, both narrower than the equivalent administration endpoints:
+
+1. **Only sources with a recorded redistribution grant contribute.**
+   `extract_content` permits the platform to process a source internally.
+   Sending that text to an app installed on someone's phone is redistribution
+   and needs its own grant. These endpoints use
+   `retrieval.redistributable_source_ids()`, not `permitted_source_ids()`.
+2. **Only human-verified graph facts are returned.** Machine-extracted
+   candidates are excluded entirely.
+
+An APK therefore never carries an administrative credential, and cannot reach
+anything a reviewer has not cleared.
+
+### What the app must not flatten
+
+`mode` distinguishes three outcomes and the UI has to keep them apart:
+
+* `grounded` -- a model rephrased the cited passages.
+* `extractive` -- the passages are quoted verbatim; no model was involved.
+  This is the normal production case, because a hosted API server cannot reach
+  a locally hosted model.
+* `no_answer` -- nothing relevant was found, and nothing was invented.
+
+A relationship's `conditions` must be shown with the fact. A nitrogen rate
+recorded for one region and season is not a universal recommendation, and
+dropping the conditions for brevity is how scoped knowledge becomes bad advice.
+
+### The free path
+
+`Ask` previously sent a grower with no provider API key to Settings and
+answered nothing. It now routes the question to the knowledge server instead,
+when one is configured. Coverage is narrower than a commercial model's, and
+every answer carries its sources -- which for someone about to apply a chemical
+is the trade worth making.
+
+A photo cannot be used on this path: the server has no image model, and the app
+says so explicitly rather than dropping the image silently.

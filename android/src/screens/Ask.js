@@ -11,6 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import { Appear, Icon, Press, Text, radius, sp, type, useTheme } from '../ui/kit';
 import { callModel } from '../api';
+import { ask as askFoundry, isConfigured as foundryConfigured } from '../foundry';
 import { chatSystem } from '../prompts';
 
 // Openers that fit any crop, so the first message is never a blank page.
@@ -47,7 +48,15 @@ export function Ask({ guide, loc, provider, apiKey, model, chat, setChat, go, do
   async function send(preset) {
     const text = (preset ?? q).trim() || (photo ? 'What is wrong with this plant in the photo?' : '');
     if (!text || busy) return;
-    if (!apiKey) return go('settings');
+
+    // Without a provider key, fall back to the knowledge server rather than
+    // bouncing to Settings and answering nothing. Its coverage is narrower,
+    // but every answer it gives carries its sources, and a cited answer from
+    // collected extension material beats no answer at all for a grower who
+    // cannot get hold of an API key.
+    const useFoundry = !apiKey && (await foundryConfigured());
+    if (!apiKey && !useFoundry) return go('settings');
+
     Keyboard.dismiss();
 
     const next = [...chat, { role: 'user', text, image: photo }];
@@ -56,6 +65,26 @@ export function Ask({ guide, loc, provider, apiKey, model, chat, setChat, go, do
     setPhoto(null);
     setBusy(true);
     try {
+      if (useFoundry) {
+        // A photo cannot be used here: the server has no image model, and
+        // quietly dropping it would leave the grower thinking it was read.
+        const result = await askFoundry(text);
+        setChat([
+          ...next,
+          {
+            role: 'assistant',
+            text: result.answer,
+            citations: result.citations,
+            // Shown so a quoted passage is never mistaken for a synthesis,
+            // and an unanswered question is never mistaken for an answer.
+            mode: result.mode,
+            notice: result.verificationNotice,
+            failed: !result.answered,
+            photoIgnored: Boolean(photo),
+          },
+        ]);
+        return;
+      }
       // Only the newest photo goes as an image; earlier turns go as text to keep
       // the request small and the cost down.
       const messages = next.map((m, i) => ({
@@ -247,6 +276,31 @@ function Bubble({ m }) {
             source={{ uri: m.image.uri }}
             style={{ width: 200, height: 150, borderRadius: radius.md, marginTop: sp.sm }}
           />
+        )}
+        {m.photoIgnored && (
+          <Text variant="caption" color={c.sun} style={{ marginTop: sp.sm }}>
+            The photo was not used. The knowledge server reads text only.
+          </Text>
+        )}
+        {m.mode === 'extractive' && (
+          <Text variant="caption" color={c.mute} style={{ marginTop: sp.sm }}>
+            Quoted directly from the sources below, not rewritten.
+          </Text>
+        )}
+        {!!m.citations?.length && (
+          <View style={{ marginTop: sp.sm, gap: sp.xs }}>
+            {m.citations.map((cite, i) => (
+              <Text key={`${cite.citation}-${i}`} variant="caption" color={c.mute}>
+                [{i + 1}] {cite.citation}
+                {cite.source_name ? ` — ${cite.source_name}` : ''}
+              </Text>
+            ))}
+          </View>
+        )}
+        {!!m.notice && (
+          <Text variant="caption" color={c.mute} style={{ marginTop: sp.sm }}>
+            {m.notice}
+          </Text>
         )}
       </View>
     </Appear>
