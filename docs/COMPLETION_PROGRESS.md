@@ -570,3 +570,44 @@ cleanly. `expo lint` could **not** be run: this checkout has no
 environment gap, not a result, and it is recorded here rather than reported as
 a pass.
 
+## Final verified state
+
+Every figure below was measured at the end of the session, not carried forward.
+
+| Metric | Session start | Session end |
+|---|---|---|
+| Backend tests | 952 | **1328** (+2 live-model, deselected by default) |
+| API routes | 95 | **151** |
+| Dashboard pages | 19 | **27** |
+| Modules available | 10 of 25 | **25 of 29** |
+| User roles | 4 | **7** |
+| DB tables | 50 | **54** |
+| Migration head | `56d4db9c984a` | `b4800af4a58c` |
+| ORM drift against Supabase | 0 | **0** |
+| Paid dependencies | 0 | **0** |
+
+`ruff check .` clean. Dashboard `vite build` clean. All 27 Android modules
+parse cleanly as JSX.
+
+## Deployment state at the end of this session
+
+Nothing in this session was deployed. Every commit went to the
+`feat/knowledge-platform` branch; **`main` is still at `ed5520f`**, so Render
+and Vercel continue to serve the code from before Module One. Fast-forwarding
+`main` would trigger a production redeploy, which is not something to do
+without being asked.
+
+Checked directly at the end of the session:
+
+| Service | Result |
+|---|---|
+| Vercel dashboard | **HTTP 200** |
+| Supabase | **reachable**, 54 tables, zero ORM drift, migration head `b4800af4a58c` applied |
+| Render API | **not responding** — no answer on `/health`, `/docs` or `/` after 150s |
+
+The Render service needs attention before anything is released. A free web
+service sleeps and cold-starts slowly, but a cold start does not take two and a
+half minutes with no response at all, so this looks like more than a sleep. It
+is recorded here rather than being written off as idling, because the one thing
+worse than a broken deployment is a report that says it is fine.
+
