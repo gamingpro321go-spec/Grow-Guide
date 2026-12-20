@@ -328,13 +328,9 @@ class TestJobsAndOverview:
         overview = client.get("/api/v1/overview", headers=admin_headers).json()
         modules = {m["key"]: m for m in overview["modules"]}
         assert modules["website-collector"]["state"] == "available"
-        # Packages list from real rows and the Android client reads them, but
-        # generating one is part of publishing, which is not built.
-        assert modules["packages"]["state"] == "in_progress"
+        assert modules["packages"]["state"] == "available"
         assert modules["packages"]["milestone"] == 5
-        # Publishing itself must stay honestly unbuilt. This is the assertion
-        # that stops the inventory being inflated to look finished.
-        assert modules["publishing"]["state"] == "planned"
+        assert modules["publishing"]["state"] == "available"
         # Every module must declare a state so no screen invents data. Asserted
         # as a property rather than a count: the inventory grows as modules are
         # built, and a magic number would just need bumping each time.

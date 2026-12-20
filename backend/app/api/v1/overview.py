@@ -277,21 +277,25 @@ MODULES: tuple[ModuleStatus, ...] = (
         key="packages",
         label="Knowledge Packages",
         milestone=5,
-        state="in_progress",
+        state="available",
         detail=(
-            "Packages and their versions are listed from real rows, and the "
-            "Android client already reads them. Generating a new package is "
-            "part of publishing, which is not built: nothing can be released "
-            "until approved knowledge and recorded redistribution permission "
-            "both exist."
+            "Packages and their versions, read by the dashboard and by the "
+            "Android catalogue. Generation lives on the Publishing screen."
         ),
     ),
     ModuleStatus(
         key="publishing",
         label="Publishing",
         milestone=5,
-        state="planned",
-        detail="No automatic publication of unreviewed agricultural knowledge.",
+        state="available",
+        detail=(
+            "Build, validate, publish, roll back and withdraw knowledge "
+            "packages. Only approved documents from sources with recorded "
+            "redistribution permission are included; every build reports what "
+            "it excluded, an empty package is refused, and a withdrawn version "
+            "is retained for the audit trail rather than deleted. Gated on the "
+            "publish capability, which reviewers do not hold."
+        ),
     ),
     ModuleStatus(
         key="ai-intelligence",

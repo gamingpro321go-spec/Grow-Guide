@@ -65,6 +65,10 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     # When true, jobs run inline in the API process. Required for local use
     # without Redis; never enable in production.
+    # Seconds to wait for a PostgreSQL connection before giving up. Short on
+    # purpose: a hanging connect is worse than a failed one, because it takes
+    # the whole process down with it instead of being reported.
+    database_connect_timeout_seconds: int = 10
     jobs_run_inline: bool = True
     # Take a few queued jobs when the process starts. Off by default: in tests
     # and in local development a startup drain would run work nobody asked for,

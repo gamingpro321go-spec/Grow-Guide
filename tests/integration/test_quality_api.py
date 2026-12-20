@@ -303,7 +303,6 @@ def test_the_inventory_still_reports_unbuilt_modules_honestly(
     body = client.get("/api/v1/overview", headers=admin_headers).json()
     states = {m["key"]: m["state"] for m in body["modules"]}
 
-    assert states["publishing"] == "planned"
+    # Translation and model-registry editing are genuinely not built.
     assert states["languages"] == "planned"
     assert states["ai-configuration"] == "in_progress"
-    assert states["packages"] == "in_progress"

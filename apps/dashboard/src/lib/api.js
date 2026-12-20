@@ -268,4 +268,13 @@ export const api = {
   graphEntityCounts: () => request('/quality/graph-entities/by-type'),
 
   packages: () => request('/packages'),
+
+  // --- Publishing --------------------------------------------------------
+  publishPackage: (payload) =>
+    request('/packages/publish', { method: 'POST', body: payload }),
+  rollbackPackage: (key, payload) =>
+    request(`/packages/${key}/rollback`, { method: 'POST', body: payload }),
+  unpublishPackage: (key, payload) =>
+    request(`/packages/${key}/unpublish`, { method: 'POST', body: payload }),
+  packageVersions: (key) => request(`/packages/${key}/versions`),
 }

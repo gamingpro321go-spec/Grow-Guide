@@ -21,6 +21,7 @@ import Login from './pages/Login.jsx'
 import ModulePage from './pages/ModulePage.jsx'
 import Overview from './pages/Overview.jsx'
 import Packages from './pages/Packages.jsx'
+import Publishing from './pages/Publishing.jsx'
 import QualityReview from './pages/QualityReview.jsx'
 import Research from './pages/Research.jsx'
 import SourceDetail from './pages/SourceDetail.jsx'
@@ -55,18 +56,6 @@ const PENDING_MODULES = [
     requirement: ['Approved knowledge must exist before it can be translated.'],
     milestoneWork:
       'Local names, transliteration, agricultural terminology dictionaries and translation provenance. Machine-translated dosages and treatment advice are never auto-approved.',
-  },
-  {
-    path: '/publishing',
-    moduleKey: 'publishing',
-    title: 'Publishing',
-    countKey: 'published_versions',
-    requirement: [
-      'Only human-approved knowledge may be published.',
-      'Every contributing source must have redistribution_allowed recorded.',
-    ],
-    milestoneWork:
-      'SQLite/FTS5 generation, versioned manifests, SHA-256 checksums and digital signatures, with validation before any production package is replaced.',
   },
   {
     path: '/ai-configuration',
@@ -166,6 +155,7 @@ export default function App() {
         <Route path="/images" element={<ImageLibrary />} />
         <Route path="/research" element={<Research />} />
         <Route path="/knowledge" element={<ExtractedKnowledge />} />
+        <Route path="/publishing" element={<Publishing />} />
         <Route path="/conflicts" element={<QualityReview mode="conflicts" />} />
         <Route path="/duplicates" element={<QualityReview mode="duplicates" />} />
         {DOMAIN_SCREENS.map((screen) => (

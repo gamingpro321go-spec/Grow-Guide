@@ -1782,3 +1782,73 @@ class DuplicateOverviewResponse(BaseModel):
     total: int
     by_source: dict[str, int] = Field(default_factory=dict)
     notice: str
+
+
+# --- Publishing -----------------------------------------------------------
+
+
+class PackageBuildRequest(BaseModel):
+    """Build and publish a knowledge package.
+
+    The selection is declared here rather than inferred, so a package's
+    contents are a recorded decision and the same request reproduces it.
+    """
+
+    key: str = Field(min_length=2, max_length=100, pattern=r"^[a-z0-9][a-z0-9._-]*$")
+    display_name: str = Field(min_length=2, max_length=200)
+    version: str = Field(min_length=1, max_length=50)
+    language: str = Field(default="en", max_length=16)
+    region: str | None = Field(default=None, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+    categories: list[str] = Field(default_factory=list, max_length=40)
+    source_ids: list[uuid.UUID] = Field(default_factory=list, max_length=200)
+    include_species: bool = True
+    include_claims: bool = True
+    # Refused by default: an empty package installed on a phone looks exactly
+    # like a broken one.
+    allow_empty: bool = False
+
+
+class PackageExclusionRead(BaseModel):
+    """Why content did not make it in. An empty package must be explainable."""
+
+    documents_not_approved: int = 0
+    documents_without_redistribution: int = 0
+    sources_without_redistribution: list[str] = Field(default_factory=list)
+    categories_filtered_out: int = 0
+
+
+class PackagePublishResponse(BaseModel):
+    package_key: str
+    version: str
+    status: str
+    checksum_sha256: str
+    byte_size: int
+    record_count: int
+    # A dotted string such as "1.0.0", not a number: the app compares the
+    # MAJOR component to decide whether it can read the file at all.
+    schema_version: str
+    storage_key: str | None = None
+    document_count: int = 0
+    is_empty: bool = False
+    exclusions: PackageExclusionRead
+    validated: bool
+    notice: str
+
+
+class PackageValidationResponse(BaseModel):
+    package_key: str
+    version: str
+    ok: bool
+    problems: list[str] = Field(default_factory=list)
+    checksum_matches: bool | None = None
+
+
+class PackageRollbackRequest(BaseModel):
+    target_version: str = Field(min_length=1, max_length=50)
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class PackageUnpublishRequest(BaseModel):
+    version: str = Field(min_length=1, max_length=50)
+    reason: str = Field(min_length=3, max_length=500)

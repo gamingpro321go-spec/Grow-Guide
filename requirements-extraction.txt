@@ -8,10 +8,10 @@
 
 # --- PDF -------------------------------------------------------------------
 # pypdf reads the document catalogue: metadata, page count, image XObjects.
-pypdf==5.1.0
+pypdf==7.4.2
 # pdfminer.six supplies layout-aware extraction (per-line font size and
 # position), which is what makes PDF heading and table detection possible.
-pdfminer.six==20240706
+pdfminer.six==20251230
 
 # --- Office formats --------------------------------------------------------
 python-docx==1.1.2
@@ -19,7 +19,7 @@ openpyxl==3.1.5
 
 # --- Encoding and images ---------------------------------------------------
 charset-normalizer==3.5.3
-Pillow==11.0.0
+Pillow==13.0.0
 
 # --- OCR (OPTIONAL, NOT ACTIVE) --------------------------------------------
 # The OCR interface in app/extractors/ocr.py ships with NullOcrEngine, which

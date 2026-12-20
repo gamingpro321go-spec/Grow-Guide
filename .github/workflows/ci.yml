@@ -4,7 +4,12 @@ name: CI
 # never be able to read or mutate live agricultural data or cloud credentials.
 on:
   push:
-    branches: [main]
+    # The feature branch is included deliberately. CI previously ran only on
+    # main, which meant every commit on the working branch -- all of the
+    # knowledge graph, AI, image, research, roles, publishing and Android work
+    # -- shipped without CI ever having seen it. A gate that only guards the
+    # branch you merge into is a gate you find out about late.
+    branches: [main, 'feat/**']
   pull_request:
     branches: [main]
   workflow_dispatch:
