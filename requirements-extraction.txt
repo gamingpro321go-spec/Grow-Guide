@@ -1,17 +1,31 @@
 # Milestone 3 content-extraction stack.
 #
-# Installed separately from requirements.txt: discovery-only operation needs
-# none of these, and keeping them optional means a deployment that only audits
-# URLs stays small.
+# Installed separately from requirements.txt, but NOT optional in practice.
 #
-#   pip install -r requirements-extraction.txt
+# The intent was that a discovery-only deployment could skip these and stay
+# small. That intent is not currently met: app/extractors/office.py and
+# app/extractors/pdf.py import python-docx, openpyxl, pypdf and pdfminer.six at
+# module top level, and `app.main` reaches both through the documents router,
+# so the application cannot even be imported without them. CI found this the
+# hard way -- ModuleNotFoundError on 'docx' before any test ran.
+#
+# Both the production image and CI therefore install this file alongside
+# requirements.txt. Install both locally too:
+#
+#   pip install -r requirements.txt -r requirements-extraction.txt
+#
+# Making the optionality real would mean moving those imports inside the
+# functions that use them, the way app/extractors/ocr.py already handles
+# pytesseract. That is a worthwhile change and a deliberately separate one:
+# restructuring the extraction engine's imports during a release gate is the
+# kind of risk a release gate exists to prevent.
 
 # --- PDF -------------------------------------------------------------------
 # pypdf reads the document catalogue: metadata, page count, image XObjects.
-pypdf==5.1.0
+pypdf==7.4.2
 # pdfminer.six supplies layout-aware extraction (per-line font size and
 # position), which is what makes PDF heading and table detection possible.
-pdfminer.six==20240706
+pdfminer.six==20251230
 
 # --- Office formats --------------------------------------------------------
 python-docx==1.1.2
@@ -19,7 +33,7 @@ openpyxl==3.1.5
 
 # --- Encoding and images ---------------------------------------------------
 charset-normalizer==3.5.3
-Pillow==11.0.0
+Pillow==13.0.0
 
 # --- OCR (OPTIONAL, NOT ACTIVE) --------------------------------------------
 # The OCR interface in app/extractors/ocr.py ships with NullOcrEngine, which

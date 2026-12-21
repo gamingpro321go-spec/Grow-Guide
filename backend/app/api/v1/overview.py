@@ -22,6 +22,8 @@ from app.database.models import (
     Crop,
     Disease,
     DuplicateCandidate,
+    GraphEntity,
+    GraphRelationship,
     IngestionJob,
     KnowledgeClaim,
     KnowledgePackage,
@@ -100,8 +102,25 @@ MODULES: tuple[ModuleStatus, ...] = (
         key="extracted-knowledge",
         label="Extracted Knowledge",
         milestone=4,
-        state="planned",
-        detail="Awaiting the AI structuring pipeline (Milestone 4).",
+        state="available",
+        detail=(
+            "Claims as extracted, with original wording and units preserved. "
+            "Claims with no active evidence are surfaced rather than buried, "
+            "because an unsupported claim that looks like every other row is "
+            "how unsourced advice reaches a package."
+        ),
+    ),
+    ModuleStatus(
+        key="knowledge-graph",
+        label="Knowledge Graph",
+        milestone=4,
+        state="available",
+        detail=(
+            "Entities, typed relationships, deduplication, traversal and "
+            "contradiction detection. Every relationship cites a document, "
+            "claim or evidence record; contradictions are reported for review, "
+            "never resolved automatically."
+        ),
     ),
     ModuleStatus(
         key="species",
@@ -116,72 +135,126 @@ MODULES: tuple[ModuleStatus, ...] = (
     ModuleStatus(
         key="crops",
         label="Crop Database",
-        milestone=3,
-        state="planned",
-        detail="Schema is migrated; populated from approved extractions only.",
+        milestone=4,
+        state="available",
+        detail=(
+            "A view onto the knowledge graph filtered to crops, varieties, "
+            "growth stages and cultivation methods, so a crop's soils, "
+            "nutrients and pests appear together rather than in unrelated "
+            "tables."
+        ),
     ),
     ModuleStatus(
         key="soil-nutrients",
         label="Soil and Nutrients",
-        milestone=3,
-        state="planned",
-        detail="Schema is migrated; populated from approved extractions only.",
+        milestone=4,
+        state="available",
+        detail=(
+            "Soil types, properties, nutrients, fertilizers and amendments from "
+            "the knowledge graph. A requirement that differs by region or "
+            "season is kept as separately scoped knowledge, never resolved into "
+            "one number."
+        ),
     ),
     ModuleStatus(
         key="diseases-pests",
         label="Diseases and Pests",
-        milestone=3,
-        state="planned",
-        detail="Schema is migrated; populated from approved extractions only.",
+        milestone=4,
+        state="available",
+        detail=(
+            "Diseases, pests, pathogens, symptoms and treatments from the "
+            "knowledge graph. Chemical and veterinary recommendations still "
+            "require a subject-matter reviewer, which an administrator cannot "
+            "substitute for."
+        ),
     ),
     ModuleStatus(
         key="livestock",
         label="Livestock",
-        milestone=3,
-        state="planned",
-        detail="Schema is migrated. Veterinary content requires expert review.",
+        milestone=4,
+        state="available",
+        detail=(
+            "Livestock and poultry entities from the knowledge graph. "
+            "Veterinary content requires a subject-matter reviewer before "
+            "approval."
+        ),
     ),
     ModuleStatus(
         key="fisheries",
         label="Fisheries",
-        milestone=3,
-        state="planned",
-        detail="Schema is migrated; populated from approved extractions only.",
+        milestone=4,
+        state="available",
+        detail=(
+            "Aquatic organisms recorded in the knowledge graph."
+        ),
     ),
     ModuleStatus(
         key="forestry",
         label="Forestry",
-        milestone=3,
-        state="planned",
-        detail="Schema is migrated; populated from approved extractions only.",
+        milestone=4,
+        state="available",
+        detail=(
+            "Trees and their species records from the knowledge graph."
+        ),
     ),
     ModuleStatus(
         key="medicinal-plants",
         label="Medicinal Plants",
-        milestone=3,
-        state="planned",
-        detail="Traditional and evidence-backed uses are stored separately.",
+        milestone=4,
+        state="available",
+        detail=(
+            "Medicinal plants from the knowledge graph. Traditional uses and "
+            "evidence-backed uses are separate claims and are never merged."
+        ),
     ),
     ModuleStatus(
         key="research",
         label="Research",
-        milestone=3,
-        state="planned",
-        detail="Research findings are kept separate from extension recommendations.",
+        milestone=4,
+        state="available",
+        detail=(
+            "Study library with DOI identity, duplicate proposals, retraction "
+            "handling and citation into claims. Research findings stay "
+            "structurally separate from extension recommendations: a claim "
+            "backed only by primary research is reported as a finding and may "
+            "not be presented as settled guidance."
+        ),
+    ),
+    ModuleStatus(
+        key="image-library",
+        label="Image Library",
+        milestone=4,
+        state="available",
+        detail=(
+            "Image metadata, perceptual fingerprints and duplicate detection. "
+            "Recording that an image exists needs only discovery; retaining the "
+            "binary needs a separate image-level grant with a recorded legal "
+            "basis. No classifier is bundled, so nothing is auto-labelled."
+        ),
     ),
     ModuleStatus(
         key="duplicates",
         label="Duplicate Detection",
         milestone=4,
-        state="in_progress",
-        detail="URL canonicalisation and SHA-256 hashing are implemented and tested.",
+        state="available",
+        detail=(
+            "Duplicate candidates gathered from every module: identical "
+            "document content, byte-identical and perceptually identical "
+            "images, studies sharing a DOI or title, and recorded candidates. "
+            "Nothing is merged automatically anywhere."
+        ),
     ),
     ModuleStatus(
         key="conflicts",
         label="Conflicts",
         milestone=4,
-        state="planned",
-        detail="Conflicting recommendations are never auto-merged.",
+        state="available",
+        detail=(
+            "Contradictions from claims, the knowledge graph and retracted "
+            "research, gathered on one screen. Two statements conflict only "
+            "when they assert different things under identical conditions; "
+            "differently scoped knowledge is kept and does not appear."
+        ),
     ),
     ModuleStatus(
         key="review-queue",
@@ -204,15 +277,37 @@ MODULES: tuple[ModuleStatus, ...] = (
         key="packages",
         label="Knowledge Packages",
         milestone=5,
-        state="planned",
-        detail="SQLite/FTS5 export and signed manifests arrive in Milestone 5.",
+        state="available",
+        detail=(
+            "Packages and their versions, read by the dashboard and by the "
+            "Android catalogue. Generation lives on the Publishing screen."
+        ),
     ),
     ModuleStatus(
         key="publishing",
         label="Publishing",
         milestone=5,
-        state="planned",
-        detail="No automatic publication of unreviewed agricultural knowledge.",
+        state="available",
+        detail=(
+            "Build, validate, publish, roll back and withdraw knowledge "
+            "packages. Only approved documents from sources with recorded "
+            "redistribution permission are included; every build reports what "
+            "it excluded, an empty package is refused, and a withdrawn version "
+            "is retained for the audit trail rather than deleted. Gated on the "
+            "publish capability, which reviewers do not hold."
+        ),
+    ),
+    ModuleStatus(
+        key="ai-intelligence",
+        label="AI Intelligence",
+        milestone=4,
+        state="available",
+        detail=(
+            "Retrieval, grounded answering with citations, and document "
+            "intelligence. Runs on a locally hosted model at no cost, and "
+            "degrades to quoting stored passages when no model is reachable "
+            "rather than generating an unsourced answer."
+        ),
     ),
     ModuleStatus(
         key="ai-configuration",
@@ -220,6 +315,19 @@ MODULES: tuple[ModuleStatus, ...] = (
         milestone=4,
         state="in_progress",
         detail="Model registry is migrated; provider keys are read from the server environment.",
+    ),
+    ModuleStatus(
+        key="users-roles",
+        label="Users and Roles",
+        milestone=4,
+        state="available",
+        detail=(
+            "Seven roles separating different kinds of act: collection, "
+            "recording permission, review, high-risk review, publishing and "
+            "administration. No role implies another, administrators do not "
+            "hold high-risk review, and the dashboard renders the same table "
+            "the API enforces."
+        ),
     ),
     ModuleStatus(
         key="settings",
@@ -304,6 +412,8 @@ def get_overview(
         crops=_count(db, Crop),
         diseases=_count(db, Disease),
         pests=_count(db, Pest),
+        graph_entities=_count(db, GraphEntity),
+        graph_relationships=_count(db, GraphRelationship),
         knowledge_records=_count(db, KnowledgeRecord),
         knowledge_claims=_count(db, KnowledgeClaim),
         approved_claims=approved_claims,

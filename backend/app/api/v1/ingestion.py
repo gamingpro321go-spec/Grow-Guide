@@ -21,7 +21,11 @@ from app.api.schemas import (
     SectionSummary,
     SourceRead,
 )
-from app.auth.dependencies import client_fingerprint, require_admin, require_any_user
+from app.auth.dependencies import (
+    client_fingerprint,
+    require_any_user,
+    require_collector,
+)
 from app.collectors.permissions import permission_gaps
 from app.core.config import settings
 from app.database.models import (
@@ -92,7 +96,7 @@ def start_discovery(
     request: Request,
     background: BackgroundTasks,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_collector),
 ) -> JobDetail:
     """Start a DISCOVERY-ONLY audit.
 
@@ -188,7 +192,7 @@ def run_job(
     job_id: uuid.UUID,
     request: Request,
     db: Session = Depends(get_db),
-    current_user: User = Depends(require_admin),
+    current_user: User = Depends(require_collector),
 ) -> JobDetail:
     """Run (or re-run) a queued discovery job synchronously.
 

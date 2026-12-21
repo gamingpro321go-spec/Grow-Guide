@@ -65,7 +65,15 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
     # When true, jobs run inline in the API process. Required for local use
     # without Redis; never enable in production.
+    # Seconds to wait for a PostgreSQL connection before giving up. Short on
+    # purpose: a hanging connect is worse than a failed one, because it takes
+    # the whole process down with it instead of being reported.
+    database_connect_timeout_seconds: int = 10
     jobs_run_inline: bool = True
+    # Take a few queued jobs when the process starts. Off by default: in tests
+    # and in local development a startup drain would run work nobody asked for,
+    # and on a free host the operator may prefer to trigger it explicitly.
+    jobs_drain_on_startup: bool = False
 
     # --- Storage ---------------------------------------------------------
     # 'local' keeps development and the test suite working with no cloud
@@ -90,10 +98,24 @@ class Settings(BaseSettings):
     # served by minting a per-object token, never by making the bucket public.
     supabase_signed_url_expiry_seconds: int = Field(default=300, ge=10, le=3600)
 
-    # --- AI providers (Milestone 4) --------------------------------------
+    # --- AI providers -----------------------------------------------------
+    # Hosted providers remain supported but are not required and are not
+    # configured here. With no key set the platform runs on a local model or
+    # falls back to deterministic retrieval; it never degrades into guessing.
     anthropic_api_key: str | None = None
     google_api_key: str | None = None
-    default_ai_provider: Literal["claude", "gemini"] = "claude"
+    default_ai_provider: Literal["ollama", "claude", "gemini", "none"] = "ollama"
+
+    # A locally hosted model, which costs nothing to run. Note that a hosted
+    # web service cannot reach a developer's localhost, so in production this
+    # probe fails and the platform uses deterministic retrieval instead. That
+    # is a supported state, not an error.
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_model: str = "llama3.2"
+    ollama_timeout_seconds: float = Field(default=120.0, ge=5.0, le=600.0)
+    # How long a successful availability probe is trusted, so every request
+    # does not pay for a round trip to the model host.
+    ai_probe_cache_seconds: float = Field(default=30.0, ge=0.0, le=3600.0)
 
     # --- Package signing (Milestone 5) -----------------------------------
     package_signing_private_key_path: Path | None = None

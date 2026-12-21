@@ -12,6 +12,7 @@ from app.collectors.urls import InvalidUrlError, normalise_url
 from app.database.models.enums import (
     CollectionScope,
     DocumentStatus,
+    EntityType,
     EvidenceClass,
     EvidenceStance,
     EvidenceStrength,
@@ -21,6 +22,7 @@ from app.database.models.enums import (
     KnowledgeCategory,
     PageDiscoveryStatus,
     PermissionStatus,
+    RelationshipType,
     RiskLevel,
     UserRole,
     VerificationStatus,
@@ -48,8 +50,14 @@ class UserRead(ORMModel):
     full_name: str | None = None
     role: UserRole
     is_active: bool
+    # Recorded for subject-matter reviewers, e.g. a veterinary registration
+    # number. Never a password or any secret.
     qualification: str | None = None
     last_login_at: datetime | None = None
+    created_at: datetime | None = None
+    # Derived from the role table, so the dashboard shows what the backend
+    # will actually accept rather than its own idea of it.
+    capabilities: list[str] = Field(default_factory=list)
 
 
 class UserCreate(BaseModel):
@@ -1056,6 +1064,8 @@ class OverviewCounts(BaseModel):
     crops: int
     diseases: int
     pests: int
+    graph_entities: int
+    graph_relationships: int
     knowledge_records: int
     knowledge_claims: int
     approved_claims: int
@@ -1122,3 +1132,723 @@ class AuditListResponse(BaseModel):
 
 
 TokenResponse.model_rebuild()
+
+
+# --- Knowledge graph ------------------------------------------------------
+
+
+class GraphEntityRead(ORMModel):
+    id: uuid.UUID
+    entity_type: EntityType
+    name: str
+    normalised_name: str
+    aliases: list[str] = Field(default_factory=list)
+    scientific_name: str | None = None
+    description: str | None = None
+    subject_type: str | None = None
+    subject_id: uuid.UUID | None = None
+    attributes: dict[str, Any] = Field(default_factory=dict)
+    external_ids: dict[str, Any] = Field(default_factory=dict)
+    verification_status: VerificationStatus
+    created_method: str
+    source_id: uuid.UUID | None = None
+    reviewed_at: datetime | None = None
+    merged_into_id: uuid.UUID | None = None
+    is_active: bool
+    revision: int
+    created_at: datetime
+    # Filled by the router; the ORM does not store a degree counter because it
+    # would need invalidating on every edge write.
+    relationship_count: int = 0
+
+
+class GraphEntityListResponse(BaseModel):
+    items: list[GraphEntityRead]
+    total: int
+    limit: int
+    offset: int
+
+
+class GraphEntityCreateRequest(BaseModel):
+    entity_type: EntityType
+    name: str = Field(min_length=1, max_length=300)
+    aliases: list[str] = Field(default_factory=list, max_length=50)
+    scientific_name: str | None = Field(default=None, max_length=300)
+    description: str | None = Field(default=None, max_length=5000)
+    subject_type: str | None = Field(default=None, max_length=60)
+    subject_id: uuid.UUID | None = None
+    attributes: dict[str, Any] = Field(default_factory=dict)
+    external_ids: dict[str, Any] = Field(default_factory=dict)
+    source_id: uuid.UUID | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _name_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("An entity name cannot be blank.")
+        return value.strip()
+
+
+class GraphEntityMergeRequest(BaseModel):
+    """Fold ``merge_entity_id`` into the entity being addressed."""
+
+    merge_entity_id: uuid.UUID
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class GraphReviewRequest(BaseModel):
+    verified: bool
+    expert: bool = False
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class GraphRelationshipRead(ORMModel):
+    id: uuid.UUID
+    subject_entity_id: uuid.UUID
+    relationship_type: RelationshipType
+    object_entity_id: uuid.UUID
+    qualifiers: dict[str, Any] = Field(default_factory=dict)
+    attributes: dict[str, Any] = Field(default_factory=dict)
+    claim_id: uuid.UUID | None = None
+    evidence_id: uuid.UUID | None = None
+    source_id: uuid.UUID | None = None
+    source_document_id: uuid.UUID | None = None
+    # Model confidence when extracted automatically. Diagnostic only; it is
+    # never treated as verification.
+    confidence: float | None = None
+    created_method: str
+    verification_status: VerificationStatus
+    reviewed_at: datetime | None = None
+    review_notes: str | None = None
+    is_active: bool
+    retired_reason: str | None = None
+    created_at: datetime
+    subject_name: str | None = None
+    object_name: str | None = None
+
+
+class GraphRelationshipListResponse(BaseModel):
+    items: list[GraphRelationshipRead]
+    total: int
+    limit: int
+    offset: int
+
+
+class GraphRelationshipCreateRequest(BaseModel):
+    subject_entity_id: uuid.UUID
+    relationship_type: RelationshipType
+    object_entity_id: uuid.UUID
+    qualifiers: dict[str, Any] = Field(default_factory=dict)
+    attributes: dict[str, Any] = Field(default_factory=dict)
+    claim_id: uuid.UUID | None = None
+    evidence_id: uuid.UUID | None = None
+    source_id: uuid.UUID | None = None
+    source_document_id: uuid.UUID | None = None
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
+class GraphRetireRequest(BaseModel):
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class GraphNode(BaseModel):
+    id: str
+    entity_type: str
+    name: str
+    depth: int
+    verification_status: str
+
+
+class GraphEdge(BaseModel):
+    id: str
+    from_id: str = Field(validation_alias="from", serialization_alias="from_id")
+    to_id: str = Field(validation_alias="to", serialization_alias="to_id")
+    relationship_type: str
+    verification_status: str
+    confidence: float | None = None
+    qualifiers: dict[str, Any] = Field(default_factory=dict)
+
+    model_config = ConfigDict(populate_by_name=True)
+
+
+class GraphTraversalResponse(BaseModel):
+    root_id: str
+    nodes: list[GraphNode]
+    edges: list[GraphEdge]
+    # True when the node budget was hit; the dashboard says so rather than
+    # presenting a partial graph as complete.
+    truncated: bool
+    depth: int
+
+
+class GraphConflictRead(BaseModel):
+    left_relationship_id: str
+    right_relationship_id: str
+    relationship_type: str
+    subject_name: str
+    reason: str
+    left_value: Any = None
+    right_value: Any = None
+    shared_qualifiers: dict[str, Any] = Field(default_factory=dict)
+
+
+class GraphConflictListResponse(BaseModel):
+    items: list[GraphConflictRead]
+    total: int
+
+
+class GraphEventRead(ORMModel):
+    id: uuid.UUID
+    created_at: datetime
+    target_type: str
+    target_id: uuid.UUID
+    action: str
+    actor_label: str | None = None
+    message: str | None = None
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class GraphStatisticsResponse(BaseModel):
+    entities: int
+    relationships: int
+    merged_entities: int
+    retired_relationships: int
+    by_entity_type: dict[str, int] = Field(default_factory=dict)
+    by_relationship_type: dict[str, int] = Field(default_factory=dict)
+    by_verification_status: dict[str, int] = Field(default_factory=dict)
+    awaiting_review: int
+    # Should always be zero: the service refuses an edge without provenance.
+    # Surfaced so a regression is visible instead of silent.
+    unattributed_relationships: int
+
+
+class GraphVocabularyResponse(BaseModel):
+    """The types the graph accepts, so the dashboard never hard-codes them."""
+
+    entity_types: list[str]
+    relationship_types: list[str]
+    conflict_candidate_types: list[str]
+
+
+# --- AI intelligence ------------------------------------------------------
+
+
+class AiProviderStatusResponse(BaseModel):
+    """What the operator is told about model availability.
+
+    ``degraded`` true is a supported state, not a fault: a hosted API server
+    cannot reach a local model, and the platform then answers from stored text
+    with citations instead of generating.
+    """
+
+    name: str
+    available: bool
+    model: str | None = None
+    detail: str
+    models_installed: list[str] = Field(default_factory=list)
+    endpoint: str | None = None
+    degraded: bool
+    # Stated explicitly so nobody has to infer it from the absence of a key.
+    paid_api_configured: bool = False
+
+
+class AiPassageRead(BaseModel):
+    section_id: str
+    document_id: str
+    document_title: str | None = None
+    source_id: str
+    source_name: str | None = None
+    url: str | None = None
+    section_path: str | None = None
+    page_number: int | None = None
+    kind: str
+    text: str
+    score: float
+    matched_terms: list[str] = Field(default_factory=list)
+    citation: str
+
+
+class AiQuestionRequest(BaseModel):
+    question: str = Field(min_length=3, max_length=500)
+    limit: int = Field(default=6, ge=1, le=12)
+    document_id: uuid.UUID | None = None
+    source_id: uuid.UUID | None = None
+    # Lets an operator compare the generated answer against the raw passages.
+    allow_generation: bool = True
+
+
+class AiAnswerResponse(BaseModel):
+    question: str
+    # grounded = model rephrased cited passages; extractive = passages quoted
+    # verbatim because no model was reachable; no_answer = nothing retrieved.
+    mode: Literal["grounded", "extractive", "no_answer"]
+    answer: str
+    passages: list[AiPassageRead] = Field(default_factory=list)
+    claims: list[dict[str, Any]] = Field(default_factory=list)
+    model: str | None = None
+    provider: str | None = None
+    duration_ms: int | None = None
+    degraded_reason: str | None = None
+    warnings: list[str] = Field(default_factory=list)
+    generated: bool
+    verification_notice: str
+
+
+class AiSearchResponse(BaseModel):
+    query: str
+    passages: list[AiPassageRead] = Field(default_factory=list)
+    total: int
+
+
+class AiCandidateRead(BaseModel):
+    kind: Literal["entity", "relationship"]
+    entity_type: str | None = None
+    name: str | None = None
+    subject: str | None = None
+    relationship_type: str | None = None
+    object: str | None = None
+    # Copied exactly as the source wrote it. Never converted or rounded.
+    value: str | None = None
+    qualifiers: dict[str, Any] = Field(default_factory=dict)
+    section_id: str | None = None
+    evidence_text: str | None = None
+    method: str
+    confidence: float | None = None
+
+
+class AiExtractionRequest(BaseModel):
+    use_model: bool = True
+    max_model_sections: int = Field(default=5, ge=1, le=20)
+    # Writing is a separate, explicit decision from proposing.
+    write: bool = False
+
+
+class AiExtractionResponse(BaseModel):
+    document_id: str
+    sections_examined: int
+    candidates: list[AiCandidateRead] = Field(default_factory=list)
+    candidate_count: int
+    model: str | None = None
+    provider: str | None = None
+    model_used: bool
+    degraded_reason: str | None = None
+    written_entities: int
+    written_relationships: int
+    verification_notice: str
+
+
+# --- Image intelligence ---------------------------------------------------
+
+
+class ImageAssetRead(ORMModel):
+    id: uuid.UUID
+    source_id: uuid.UUID
+    document_id: uuid.UUID | None = None
+    image_url: str
+    source_page_url: str | None = None
+    caption: str | None = None
+    alt_text: str | None = None
+    attribution: str | None = None
+    licence: str | None = None
+    # "unknown" until someone records otherwise. Discovery is not permission.
+    reuse_permission: str
+    is_downloaded: bool
+    storage_key: str | None = None
+
+    # Null until the binary has been analysed. Null is how "not analysed" is
+    # distinguished from "analysed and found to be 0x0".
+    content_sha256: str | None = None
+    difference_hash: str | None = None
+    average_hash: str | None = None
+    width: int | None = None
+    height: int | None = None
+    image_format: str | None = None
+    colour_mode: str | None = None
+    size_bytes: int | None = None
+    has_exif: bool = False
+    is_featureless: bool = False
+    analysed_at: datetime | None = None
+    analysis_error: str | None = None
+
+    verification_status: VerificationStatus
+    reviewed_at: datetime | None = None
+    review_notes: str | None = None
+    subject_label: str | None = None
+    duplicate_of_id: uuid.UUID | None = None
+    created_at: datetime
+
+
+class ImageListResponse(BaseModel):
+    items: list[ImageAssetRead]
+    total: int
+    limit: int
+    offset: int
+
+
+class ImageRegisterRequest(BaseModel):
+    """Record that an image exists. The binary is not fetched."""
+
+    source_id: uuid.UUID
+    image_url: str = Field(min_length=1, max_length=2048)
+    document_id: uuid.UUID | None = None
+    source_page_url: str | None = Field(default=None, max_length=2048)
+    caption: str | None = Field(default=None, max_length=5000)
+    alt_text: str | None = Field(default=None, max_length=5000)
+    attribution: str | None = Field(default=None, max_length=2000)
+    licence: str | None = Field(default=None, max_length=200)
+
+
+class ImageReviewRequest(BaseModel):
+    verified: bool
+    expert: bool = False
+    subject_label: str | None = Field(default=None, max_length=300)
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class ImageDuplicateRequest(BaseModel):
+    """Record a reviewer's decision that this image duplicates another."""
+
+    original_image_id: uuid.UUID
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class ImageDuplicateGroupRead(BaseModel):
+    # exact = byte-identical; near = perceptually close, needs confirming.
+    kind: Literal["exact", "near"]
+    reason: str
+    image_ids: list[str]
+    distance: int | None = None
+
+
+class ImageDuplicateListResponse(BaseModel):
+    items: list[ImageDuplicateGroupRead]
+    total: int
+    threshold: int
+
+
+class ImageRetentionResponse(BaseModel):
+    """Whether this source's image binaries may be kept at all."""
+
+    source_id: uuid.UUID
+    may_retain: bool
+    reason: str
+    image_grant_recorded: bool
+
+
+class ImageStatisticsResponse(BaseModel):
+    total: int
+    analysed: int
+    metadata_only: int
+    binaries_retained: int
+    analysis_failures: int
+    # Blank or solid-colour images, excluded from perceptual deduplication.
+    featureless: int
+    # Field photographs often carry GPS; surfaced for a retention decision.
+    with_exif: int
+    confirmed_duplicates: int
+    awaiting_review: int
+    by_verification_status: dict[str, int] = Field(default_factory=dict)
+    by_format: dict[str, int] = Field(default_factory=dict)
+
+
+# --- Research intelligence ------------------------------------------------
+
+
+class ResearchStudyRead(ORMModel):
+    id: uuid.UUID
+    title: str
+    doi: str | None = None
+    normalised_doi: str | None = None
+    authors: list[Any] = Field(default_factory=list)
+    institution: str | None = None
+    journal: str | None = None
+    publication_date: date | None = None
+    methodology: str | None = None
+    findings: str | None = None
+    limitations: str | None = None
+    sample_size: str | None = None
+    study_region: str | None = None
+    # This platform's own assessment of how far the study may be relied on.
+    evidence_class: EvidenceClass
+    # A fact about the paper, recorded separately from evidence_class. NULL
+    # means not recorded, which is not the same as "not peer reviewed".
+    peer_reviewed: bool | None = None
+    source_document_id: uuid.UUID | None = None
+    source_url: str | None = None
+    metadata_source: str
+    verification_status: VerificationStatus
+    reviewed_at: datetime | None = None
+    review_notes: str | None = None
+    # A retracted study is kept, so claims citing it can be re-reviewed.
+    is_retracted: bool
+    retraction_notes: str | None = None
+    duplicate_of_id: uuid.UUID | None = None
+    created_at: datetime
+    # Filled by the router.
+    citing_claims: int = 0
+
+
+class ResearchListResponse(BaseModel):
+    items: list[ResearchStudyRead]
+    total: int
+    limit: int
+    offset: int
+
+
+class ResearchStudyCreateRequest(BaseModel):
+    title: str = Field(min_length=3, max_length=600)
+    doi: str | None = Field(default=None, max_length=300)
+    authors: list[str] = Field(default_factory=list, max_length=100)
+    institution: str | None = Field(default=None, max_length=300)
+    journal: str | None = Field(default=None, max_length=300)
+    publication_date: date | None = None
+    methodology: str | None = Field(default=None, max_length=10000)
+    findings: str | None = Field(default=None, max_length=10000)
+    limitations: str | None = Field(default=None, max_length=10000)
+    sample_size: str | None = Field(default=None, max_length=200)
+    study_region: str | None = Field(default=None, max_length=200)
+    evidence_class: EvidenceClass = EvidenceClass.EXPERIMENTAL_RESEARCH
+    peer_reviewed: bool | None = None
+    source_document_id: uuid.UUID | None = None
+    source_url: str | None = Field(default=None, max_length=2048)
+
+
+class ResearchReviewRequest(BaseModel):
+    verified: bool
+    expert: bool = False
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class ResearchRetractionRequest(BaseModel):
+    """Record a retraction. The study row is kept."""
+
+    retracted: bool = True
+    # Mandatory when retracting: where the retraction was published.
+    notes: str = Field(min_length=3, max_length=2000)
+
+
+class ResearchMergeRequest(BaseModel):
+    merge_study_id: uuid.UUID
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class ResearchCiteRequest(BaseModel):
+    claim_id: uuid.UUID
+    stance: EvidenceStance = EvidenceStance.SUPPORTS
+    excerpt: str | None = Field(default=None, max_length=5000)
+
+
+class StudyMatchRead(BaseModel):
+    study_id: str
+    title: str
+    reason: str
+    basis: Literal["doi", "title"]
+
+
+class StudyMatchListResponse(BaseModel):
+    items: list[StudyMatchRead]
+    total: int
+
+
+class RetractionImpactResponse(BaseModel):
+    """Which claims a retraction affects, so they can be re-reviewed."""
+
+    study_id: uuid.UUID
+    is_retracted: bool
+    affected_claim_ids: list[uuid.UUID] = Field(default_factory=list)
+    affected_claims: int
+
+
+class ClaimSupportResponse(BaseModel):
+    claim_id: str
+    studies: int
+    retracted_studies: int
+    # True when the only backing is primary research: a finding, not guidance.
+    primary_research_only: bool
+    corroborated: bool
+    may_present_as_extension_guidance: bool
+    caveats: list[str] = Field(default_factory=list)
+
+
+class DocumentDoiResponse(BaseModel):
+    document_id: uuid.UUID
+    dois: list[str] = Field(default_factory=list)
+    total: int
+
+
+class ResearchStatisticsResponse(BaseModel):
+    total: int
+    with_doi: int
+    without_doi: int
+    retracted: int
+    merged: int
+    peer_reviewed: int
+    awaiting_review: int
+    cited_by_claims: int
+    uncited: int
+    by_evidence_class: dict[str, int] = Field(default_factory=dict)
+
+
+# --- Users and roles ------------------------------------------------------
+
+
+class UserUpdateRequest(BaseModel):
+    """Change a user's details. The password is NOT changeable here.
+
+    Password changes go through their own endpoint so an account edit cannot
+    quietly reset someone's credentials as a side effect.
+    """
+
+    full_name: str | None = Field(default=None, max_length=200)
+    role: UserRole | None = None
+    is_active: bool | None = None
+    qualification: str | None = Field(default=None, max_length=500)
+    # Mandatory: a role or activation change is an access-control decision and
+    # the reason belongs in the audit trail.
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class UserPasswordResetRequest(BaseModel):
+    """Set a new password for another account.
+
+    The new password is supplied by the administrator and never returned,
+    logged or echoed anywhere.
+    """
+
+    new_password: str = Field(min_length=12, max_length=72)
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class RoleCapabilityRead(BaseModel):
+    role: str
+    label: str
+    description: str
+    capabilities: list[str] = Field(default_factory=list)
+    missing: list[str] = Field(default_factory=list)
+    users: int = 0
+
+
+class CapabilityDescriptionRead(BaseModel):
+    capability: str
+    description: str
+    roles: list[str] = Field(default_factory=list)
+
+
+class RoleMatrixResponse(BaseModel):
+    """The whole access-control table, generated from one source."""
+
+    roles: list[RoleCapabilityRead] = Field(default_factory=list)
+    capabilities: list[CapabilityDescriptionRead] = Field(default_factory=list)
+    # Stated explicitly because it is the least obvious and most important
+    # rule: a system administrator is not a veterinary authority.
+    notes: list[str] = Field(default_factory=list)
+
+
+class UserListResponse(BaseModel):
+    items: list[UserRead]
+    total: int
+    # Guards against locking everyone out of administration.
+    active_admins: int
+
+
+# --- Cross-cutting quality ------------------------------------------------
+
+
+class QualityGroupRead(BaseModel):
+    """One thing a reviewer needs to decide, from whichever module found it."""
+
+    # Which module detected it: claims, knowledge_graph, documents, images,
+    # research, recorded.
+    source: str
+    kind: str
+    severity: str
+    summary: str
+    reason: str
+    item_ids: list[str] = Field(default_factory=list)
+    details: dict[str, Any] = Field(default_factory=dict)
+    # Where in the dashboard the decision is actually made.
+    review_path: str | None = None
+
+
+class ConflictOverviewResponse(BaseModel):
+    items: list[QualityGroupRead] = Field(default_factory=list)
+    total: int
+    by_source: dict[str, int] = Field(default_factory=dict)
+    notice: str
+
+
+class DuplicateOverviewResponse(BaseModel):
+    items: list[QualityGroupRead] = Field(default_factory=list)
+    total: int
+    by_source: dict[str, int] = Field(default_factory=dict)
+    notice: str
+
+
+# --- Publishing -----------------------------------------------------------
+
+
+class PackageBuildRequest(BaseModel):
+    """Build and publish a knowledge package.
+
+    The selection is declared here rather than inferred, so a package's
+    contents are a recorded decision and the same request reproduces it.
+    """
+
+    key: str = Field(min_length=2, max_length=100, pattern=r"^[a-z0-9][a-z0-9._-]*$")
+    display_name: str = Field(min_length=2, max_length=200)
+    version: str = Field(min_length=1, max_length=50)
+    language: str = Field(default="en", max_length=16)
+    region: str | None = Field(default=None, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+    categories: list[str] = Field(default_factory=list, max_length=40)
+    source_ids: list[uuid.UUID] = Field(default_factory=list, max_length=200)
+    include_species: bool = True
+    include_claims: bool = True
+    # Refused by default: an empty package installed on a phone looks exactly
+    # like a broken one.
+    allow_empty: bool = False
+
+
+class PackageExclusionRead(BaseModel):
+    """Why content did not make it in. An empty package must be explainable."""
+
+    documents_not_approved: int = 0
+    documents_without_redistribution: int = 0
+    sources_without_redistribution: list[str] = Field(default_factory=list)
+    categories_filtered_out: int = 0
+
+
+class PackagePublishResponse(BaseModel):
+    package_key: str
+    version: str
+    status: str
+    checksum_sha256: str
+    byte_size: int
+    record_count: int
+    # A dotted string such as "1.0.0", not a number: the app compares the
+    # MAJOR component to decide whether it can read the file at all.
+    schema_version: str
+    storage_key: str | None = None
+    document_count: int = 0
+    is_empty: bool = False
+    exclusions: PackageExclusionRead
+    validated: bool
+    notice: str
+
+
+class PackageValidationResponse(BaseModel):
+    package_key: str
+    version: str
+    ok: bool
+    problems: list[str] = Field(default_factory=list)
+    checksum_matches: bool | None = None
+
+
+class PackageRollbackRequest(BaseModel):
+    target_version: str = Field(min_length=1, max_length=50)
+    reason: str = Field(min_length=3, max_length=500)
+
+
+class PackageUnpublishRequest(BaseModel):
+    version: str = Field(min_length=1, max_length=50)
+    reason: str = Field(min_length=3, max_length=500)

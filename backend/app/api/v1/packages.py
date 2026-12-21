@@ -11,15 +11,47 @@ published: an empty list means nothing has been built yet, never a placeholder.
 """
 from __future__ import annotations
 
+import tempfile
 import uuid
+from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    status,
+)
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.database.models import KnowledgePackage, PackageStatus, PackageVersion
+from app.api.schemas import (
+    PackageBuildRequest,
+    PackageExclusionRead,
+    PackagePublishResponse,
+    PackageRollbackRequest,
+    PackageUnpublishRequest,
+)
+from app.auth.dependencies import client_fingerprint, require_publisher
+from app.database.models import (
+    KnowledgePackage,
+    PackageStatus,
+    PackageVersion,
+    User,
+)
 from app.database.session import get_db
-from app.packages.publisher import PackagePublishError, read_artefact
+from app.packages.builder import PackageSpec
+from app.packages.publisher import (
+    PackagePublishError,
+    build_and_publish,
+    read_artefact,
+    rollback_version,
+    unpublish_version,
+)
+from app.packages.schema import PACKAGE_SCHEMA_VERSION
+from app.services import audit
 from app.storage import StorageError
 
 router = APIRouter(prefix="/packages", tags=["packages"])
@@ -234,3 +266,198 @@ def download_package(identifier: str, db: Session = Depends(get_db)) -> Response
             "Cache-Control": "public, max-age=86400, immutable",
         },
     )
+
+
+# --- publishing -----------------------------------------------------------
+#
+# Writes, gated on the PUBLISH capability. This is the surface Module Five's
+# `publisher` role was defined for: approving knowledge and releasing it are
+# different acts, so a reviewer cannot publish and a publisher cannot approve.
+#
+# None of the logic lives here. Building, validating, storing, rolling back and
+# unpublishing are all in app/packages/, which already refuses to include
+# content lacking redistribution permission and refuses an empty package --
+# an empty package installed on a phone looks exactly like a broken one.
+
+
+def _publish_response(result) -> PackagePublishResponse:
+    build = result.build
+    return PackagePublishResponse(
+        package_key=result.package.package_key,
+        version=result.version.version,
+        status=result.version.status.value,
+        checksum_sha256=result.version.checksum_sha256 or build.checksum_sha256,
+        byte_size=result.version.byte_size or build.byte_size,
+        record_count=result.version.record_count,
+        schema_version=PACKAGE_SCHEMA_VERSION,
+        storage_key=result.storage_key,
+        document_count=build.record_count,
+        is_empty=build.is_empty,
+        exclusions=PackageExclusionRead(**build.exclusions.as_dict()),
+        validated=not result.validation_problems,
+        notice=(
+            "Only documents from sources with recorded redistribution "
+            "permission are included. Anything excluded is reported above "
+            "rather than silently dropped."
+        ),
+    )
+
+
+@router.post(
+    "/publish",
+    response_model=PackagePublishResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def publish_package(
+    payload: PackageBuildRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_publisher),
+) -> PackagePublishResponse:
+    """Build, validate, store and publish a knowledge package."""
+    spec = PackageSpec(
+        key=payload.key,
+        display_name=payload.display_name,
+        version=payload.version,
+        language=payload.language,
+        region=payload.region,
+        description=payload.description,
+        categories=tuple(payload.categories),
+        source_ids=tuple(payload.source_ids),
+        include_species=payload.include_species,
+        include_claims=payload.include_claims,
+    )
+
+    with tempfile.TemporaryDirectory(prefix="foundry-package-") as workdir:
+        try:
+            result = build_and_publish(
+                db,
+                spec,
+                output_dir=Path(workdir),
+                actor=current_user,
+                allow_empty=payload.allow_empty,
+            )
+        except PackagePublishError as exc:
+            # 409, not 400: the request is well formed, the platform's state
+            # does not yet justify a release.
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+            ) from exc
+
+        ip, agent = client_fingerprint(request)
+        audit.record(
+            db,
+            action="package.published",
+            actor=current_user,
+            entity_type="knowledge_package",
+            entity_id=result.package.id,
+            summary=(
+                f"Published {result.package.package_key} "
+                f"{result.version.version} "
+                f"({result.version.record_count} document(s))"
+            ),
+            payload={"exclusions": result.build.exclusions.as_dict()},
+            ip_address=ip,
+            user_agent=agent,
+        )
+        db.commit()
+        db.refresh(result.version)
+        return _publish_response(result)
+
+
+@router.post("/{identifier}/rollback", response_model=dict)
+def rollback_package(
+    identifier: str,
+    payload: PackageRollbackRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_publisher),
+) -> dict:
+    """Make an earlier published version current again.
+
+    Nothing is rebuilt or deleted: the older artefact is still in storage, so
+    this is a flag change. Phones pick it up on their next catalogue check.
+    """
+    try:
+        version = rollback_version(
+            db,
+            package_key=identifier,
+            to_version=payload.target_version,
+            actor=current_user,
+        )
+    except PackagePublishError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+        ) from exc
+
+    ip, agent = client_fingerprint(request)
+    audit.record(
+        db,
+        action="package.rolled_back",
+        actor=current_user,
+        entity_type="knowledge_package",
+        entity_id=version.package_id,
+        summary=f"{identifier} rolled back to {version.version}: {payload.reason}",
+        ip_address=ip,
+        user_agent=agent,
+    )
+    db.commit()
+    return {
+        "package_key": identifier,
+        "current_version": version.version,
+        "status": version.status.value,
+        "notice": (
+            "The artefact was not rebuilt. Installed copies update on their "
+            "next catalogue check."
+        ),
+    }
+
+
+@router.post("/{identifier}/unpublish", response_model=dict)
+def unpublish_package(
+    identifier: str,
+    payload: PackageUnpublishRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_publisher),
+) -> dict:
+    """Stop serving a version without deleting it.
+
+    Used when a licence position changes after publication. The artefact stays
+    in storage for the audit trail; downloads stop because it is no longer
+    published.
+    """
+    try:
+        version = unpublish_version(
+            db,
+            package_key=identifier,
+            version=payload.version,
+            actor=current_user,
+            reason=payload.reason,
+        )
+    except PackagePublishError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+        ) from exc
+
+    ip, agent = client_fingerprint(request)
+    audit.record(
+        db,
+        action="package.unpublished",
+        actor=current_user,
+        entity_type="knowledge_package",
+        entity_id=version.package_id,
+        summary=f"{identifier} {payload.version} withdrawn: {payload.reason}",
+        ip_address=ip,
+        user_agent=agent,
+    )
+    db.commit()
+    return {
+        "package_key": identifier,
+        "version": version.version,
+        "status": version.status.value,
+        "notice": (
+            "The artefact is retained in storage for the audit trail and is no "
+            "longer served for download."
+        ),
+    }

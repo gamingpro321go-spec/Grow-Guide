@@ -29,6 +29,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.ai import answers as ai_answers
 from app.core.config import settings
 from app.database.models import (
     Crop,
@@ -36,6 +37,8 @@ from app.database.models import (
     CultivationPractice,
     Disease,
     DocumentStatus,
+    EntityType,
+    GraphEntity,
     KnowledgePackage,
     KnowledgeSource,
     Nutrient,
@@ -48,8 +51,11 @@ from app.database.models import (
     Species,
     SpeciesName,
     TaxonomicSynonym,
+    VerificationStatus,
 )
 from app.database.session import engine, get_db
+from app.knowledge import graph as graph_service
+from app.knowledge.graph import normalise_name
 from app.knowledge.search import search_knowledge, search_statistics
 from app.packages.schema import MIN_APP_SCHEMA, PACKAGE_SCHEMA_VERSION
 
@@ -628,6 +634,198 @@ def list_sources(db: Session = Depends(get_db)) -> dict:
         "note": (
             "Sources that contribute approved content. The attribution shown "
             "here must be reproduced wherever their content is displayed."
+        ),
+    }
+
+
+
+# --- grounded answers and graph browsing ----------------------------------
+#
+# Two capabilities the app previously had no way to reach. Both are gated far
+# more tightly than their administration equivalents:
+#
+# * Only sources with a recorded *redistribution* grant contribute. The admin
+#   API accepts extract_content, which permits internal processing; sending
+#   that text to an app on someone's phone is redistribution and needs its own
+#   grant. Conflating the two would turn an internal permission into a public
+#   one by accident.
+# * Only human-verified graph facts are returned. Machine-extracted candidates
+#   are exactly what a farmer must not be shown.
+#
+# These exist mainly so a grower with no API key of their own still gets
+# answers with real citations rather than nothing.
+
+
+@router.post("/ask", response_model=dict)
+def mobile_ask(
+    payload: dict,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Answer a question from redistributable material, with citations.
+
+    Never generates an answer without source passages behind it. If nothing
+    relevant has been collected and cleared for redistribution, it says so --
+    which is the correct answer, and a far better one than a plausible
+    fabrication reaching someone about to apply a chemical.
+    """
+    question = str(payload.get("question") or "").strip()
+    if len(question) < 3:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Ask a question of at least three characters.",
+        )
+
+    answer = ai_answers.answer_question(
+        db,
+        question=question,
+        limit=6,
+        # The two gates that make this safe to serve unauthenticated.
+        redistributable_only=True,
+        verified_claims_only=True,
+        # Generation stays available, but only ever over retrieved passages.
+        allow_generation=bool(payload.get("allow_generation", True)),
+    )
+
+    body = answer.as_dict()
+    # Trimmed to what a phone needs; the admin fields stay on the admin API.
+    return {
+        "question": body["question"],
+        "mode": body["mode"],
+        "answer": body["answer"],
+        "generated": body["generated"],
+        "citations": [
+            {
+                "citation": p["citation"],
+                "source_name": p["source_name"],
+                "url": p["url"],
+                "page_number": p["page_number"],
+                "text": p["text"],
+            }
+            for p in body["passages"]
+        ],
+        "claims": [
+            {
+                "statement": c["statement"],
+                "crop_name": c["crop_name"],
+                "region": c["region"],
+                "season": c["season"],
+                "value_as_written": c["original_value_text"],
+                "verification_status": c["verification_status"],
+                "source_url": c["source_url"],
+            }
+            for c in body["claims"]
+        ],
+        "verification_notice": body["verification_notice"],
+        "redistribution_notice": (
+            "Only sources that have granted redistribution contribute to this "
+            "answer. Attribution shown with each citation must be kept if the "
+            "text is displayed or shared."
+        ),
+    }
+
+
+@router.get("/graph/entities", response_model=dict)
+def mobile_graph_entities(
+    db: Session = Depends(get_db),
+    q: str | None = Query(default=None, max_length=200),
+    entity_type: str | None = Query(default=None, max_length=40),
+    limit: int = Query(default=40, ge=1, le=100),
+) -> dict:
+    """Search verified graph entities.
+
+    Unverified and machine-extracted entities are excluded entirely: a
+    candidate awaiting review is not knowledge, and the phone has no way to
+    show that distinction usefully.
+    """
+    conditions = [
+        GraphEntity.merged_into_id.is_(None),
+        GraphEntity.is_active.is_(True),
+        GraphEntity.verification_status.in_(
+            [VerificationStatus.HUMAN_REVIEWED, VerificationStatus.EXPERT_VERIFIED]
+        ),
+    ]
+    if entity_type:
+        try:
+            conditions.append(GraphEntity.entity_type == EntityType(entity_type))
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"{entity_type!r} is not a known entity type.",
+            ) from exc
+    if q and q.strip():
+        pattern = f"%{normalise_name(q)}%"
+        conditions.append(GraphEntity.normalised_name.like(pattern))
+
+    rows = db.scalars(
+        select(GraphEntity)
+        .where(*conditions)
+        .order_by(GraphEntity.name)
+        .limit(limit)
+    ).all()
+    return {
+        "entities": [
+            {
+                "id": str(e.id),
+                "name": e.name,
+                "entity_type": e.entity_type.value,
+                "scientific_name": e.scientific_name,
+                "aliases": e.aliases or [],
+                "description": e.description,
+                "verification_status": e.verification_status.value,
+            }
+            for e in rows
+        ],
+        "count": len(rows),
+        "note": (
+            "Only entities a reviewer has verified are returned. Candidates "
+            "awaiting review are not included."
+        ),
+    }
+
+
+@router.get("/graph/entities/{entity_id}/related", response_model=dict)
+def mobile_graph_related(
+    entity_id: uuid.UUID,
+    db: Session = Depends(get_db),
+) -> dict:
+    """What is verifiably known to relate to this entity.
+
+    Only human-verified relationships, each with the document or claim it came
+    from, so a grower can see why the platform believes it.
+    """
+    entity = db.get(GraphEntity, entity_id)
+    if entity is None or entity.verification_status not in {
+        VerificationStatus.HUMAN_REVIEWED,
+        VerificationStatus.EXPERT_VERIFIED,
+    }:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No verified entity with that id.",
+        )
+
+    neighbours = graph_service.neighbours(db, entity=entity, verified_only=True)
+    return {
+        "entity": {
+            "id": str(entity.id),
+            "name": entity.name,
+            "entity_type": entity.entity_type.value,
+        },
+        "related": [
+            {
+                "name": n.entity_name,
+                "entity_type": n.entity_type,
+                "relationship": n.relationship_type,
+                "direction": n.direction,
+                "conditions": n.qualifiers,
+                "has_source": bool(n.source_document_id or n.claim_id),
+            }
+            for n in neighbours
+        ],
+        "count": len(neighbours),
+        "note": (
+            "Only relationships a reviewer has verified. A relationship that "
+            "applies only in a particular region or season states that in its "
+            "conditions, and must not be applied outside them."
         ),
     }
 

@@ -22,6 +22,7 @@ export const NAV_SECTIONS = [
     heading: 'Knowledge',
     items: [
       { to: '/knowledge', label: 'Extracted Knowledge', key: 'extracted-knowledge' },
+      { to: '/knowledge-graph', label: 'Knowledge Graph', key: 'knowledge-graph' },
       { to: '/species', label: 'Species Catalogue', key: 'species' },
       { to: '/crops', label: 'Crop Database', key: 'crops' },
       { to: '/soil-nutrients', label: 'Soil and Nutrients', key: 'soil-nutrients' },
@@ -31,6 +32,8 @@ export const NAV_SECTIONS = [
       { to: '/forestry', label: 'Forestry', key: 'forestry' },
       { to: '/medicinal-plants', label: 'Medicinal Plants', key: 'medicinal-plants' },
       { to: '/research', label: 'Research', key: 'research' },
+      { to: '/ai', label: 'AI Intelligence', key: 'ai-intelligence' },
+      { to: '/images', label: 'Image Library', key: 'image-library' },
     ],
   },
   {
@@ -53,6 +56,7 @@ export const NAV_SECTIONS = [
     heading: 'Administration',
     items: [
       { to: '/ai-configuration', label: 'AI Configuration', key: 'ai-configuration' },
+      { to: '/users', label: 'Users and Roles', key: 'users-roles' },
       { to: '/settings', label: 'System Settings', key: 'settings' },
       { to: '/audit-logs', label: 'Audit Logs', key: 'audit-logs' },
     ],

@@ -10,6 +10,7 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.auth.roles import Capability, role_has, roles_with
 from app.auth.security import decode_access_token
 from app.core.config import settings
 from app.database.models import User, UserRole
@@ -73,16 +74,50 @@ def require_roles(*roles: UserRole) -> Callable[[User], User]:
     return _dependency
 
 
-# Administrators manage sources, permissions, AI configuration and publishing.
-require_admin = require_roles(UserRole.ADMIN)
-# Reviewers may work the review queue; admins may too.
-require_reviewer = require_roles(
-    UserRole.ADMIN, UserRole.REVIEWER, UserRole.SUBJECT_MATTER_REVIEWER
-)
-# High-risk veterinary / agro-chemical approvals.
-require_subject_matter_expert = require_roles(UserRole.SUBJECT_MATTER_REVIEWER)
+def require_capability(capability: Capability) -> Callable[[User], User]:
+    """Dependency factory enforcing a capability rather than a role list.
+
+    Preferred over :func:`require_roles` for anything new: it is derived from
+    the one table in ``app.auth.roles``, so adding a role cannot accidentally
+    miss an endpoint, and the refusal message names the roles that would
+    actually work.
+    """
+
+    def _dependency(current_user: User = Depends(get_current_user)) -> User:
+        if not role_has(current_user.role, capability):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    f"Role {current_user.role.value!r} does not hold "
+                    f"{capability.value!r}. Roles that do: "
+                    f"{sorted(r.value for r in roles_with(capability))}."
+                ),
+            )
+        return current_user
+
+    return _dependency
+
+
+# Every one of these is derived from ROLE_CAPABILITIES, so the dependency and
+# the matrix the dashboard renders cannot disagree.
+#
+# Account, role and configuration management.
+require_admin = require_capability(Capability.ADMINISTER)
+# Registering sources and running collection.
+require_collector = require_capability(Capability.COLLECT)
+# Recording that a source granted permission, with its legal basis. Held apart
+# from COLLECT on purpose: whoever wants the data should not be the one
+# recording that it may be taken.
+require_permission_officer = require_capability(Capability.RECORD_PERMISSION)
+# Working the review queue.
+require_reviewer = require_capability(Capability.REVIEW)
+# High-risk veterinary / agro-chemical approvals. Deliberately NOT held by
+# administrators: a system administrator is not a veterinary authority.
+require_subject_matter_expert = require_capability(Capability.REVIEW_HIGH_RISK)
+# Releasing approved knowledge as a package.
+require_publisher = require_capability(Capability.PUBLISH)
 # Any authenticated account.
-require_any_user = require_roles(*UserRole)
+require_any_user = require_capability(Capability.VIEW)
 
 
 def client_fingerprint(request: Request) -> tuple[str | None, str | None]:

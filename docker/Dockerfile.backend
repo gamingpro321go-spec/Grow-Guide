@@ -29,17 +29,21 @@ COPY migrations/ ./migrations/
 COPY configs/ ./configs/
 COPY schemas/ ./schemas/
 COPY alembic.ini ./
+COPY docker/entrypoint.sh /app/entrypoint.sh
 
 RUN mkdir -p storage/raw storage/extracted storage/temporary storage/exports
 
 ENV PYTHONPATH=/app/backend:/app
 
 # Run as a non-root user: source documents are untrusted input.
-RUN useradd --create-home --uid 10001 foundry && chown -R foundry:foundry /app
+RUN chmod +x /app/entrypoint.sh \n && useradd --create-home --uid 10001 foundry \n && chown -R foundry:foundry /app
 USER foundry
 
 EXPOSE 8000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
     CMD curl -fsS http://127.0.0.1:8000/health || exit 1
 
-CMD ["/bin/sh", "-c", "python -m alembic upgrade head && exec python -m uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+# The server must bind the port before anything that can block is allowed to
+# run. See docker/entrypoint.sh: a migration hanging on a dead database
+# previously made this service invisible rather than merely degraded.
+CMD ["/app/entrypoint.sh"]

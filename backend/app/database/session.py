@@ -22,6 +22,19 @@ def _build_engine(url: str) -> Engine:
         kwargs["pool_pre_ping"] = True
         kwargs["pool_size"] = 10
         kwargs["max_overflow"] = 20
+        # A connect timeout is not optional on a hosted deployment.
+        #
+        # Without it psycopg blocks for ever on a socket that accepts TCP but
+        # never completes the PostgreSQL handshake -- which is exactly what a
+        # paused or overloaded managed database looks like. That is not a
+        # hypothetical: it took the production API down. The container's start
+        # command ran `alembic upgrade head` before binding the port, the
+        # migration hung on connect with no timeout, uvicorn never started,
+        # and the host's edge returned zero bytes for every request. A dead
+        # database must surface as a fast, legible error, never as a hang.
+        kwargs["connect_args"] = {
+            "connect_timeout": settings.database_connect_timeout_seconds,
+        }
     return create_engine(url, **kwargs)
 
 

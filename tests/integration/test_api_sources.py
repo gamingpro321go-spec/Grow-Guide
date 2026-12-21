@@ -73,7 +73,11 @@ class TestRoleBasedAccess:
         assert client.get("/api/v1/sources", headers=viewer_headers).status_code == 200
         response = client.post("/api/v1/sources", json=TNAU_PAYLOAD, headers=viewer_headers)
         assert response.status_code == 403
-        assert "may not perform this action" in response.json()["detail"]
+        # The refusal names the capability and the roles that hold it, so an
+        # operator knows what to ask for rather than just being told no.
+        detail = response.json()["detail"]
+        assert "does not hold 'collect'" in detail
+        assert "data_collector" in detail
 
     def test_viewer_may_not_record_permissions(
         self, client: TestClient, viewer_headers: dict, tnau_source: KnowledgeSource

@@ -1,7 +1,7 @@
 # --- Web framework -------------------------------------------------------
-fastapi==0.115.6
+fastapi==0.168.3
 uvicorn[standard]==0.34.0
-python-multipart==0.0.20
+python-multipart==0.0.31
 
 # --- Data / ORM ----------------------------------------------------------
 SQLAlchemy==2.0.36
@@ -15,7 +15,7 @@ passlib[bcrypt]==1.7.4
 # Pinned: passlib 1.7.4 reads bcrypt.__about__, which bcrypt >= 4.1 removed.
 # Later versions still work but log a noisy traceback on every hash.
 bcrypt==4.0.1
-pyjwt==2.10.1
+pyjwt==2.15.0
 
 # --- HTTP / collection ---------------------------------------------------
 # httpx also backs the Supabase Storage adapter (app/storage/supabase.py).
@@ -24,7 +24,15 @@ pyjwt==2.10.1
 # handling, timeouts and error mapping visible in one reviewable file.
 httpx==0.28.1
 beautifulsoup4==4.12.3
-lxml==5.3.0
+# Pulled in by beautifulsoup4. Fixed versions need Python >= 3.11.5; the
+# deployed image and CI are 3.12, so they get the fix. A local 3.11.4
+# interpreter keeps the older release rather than failing to install.
+# Bounded deliberately. ">=4.0.0" was an unbounded major range, which is
+# not a security fix so much as a promise to be surprised later: 3.0.2 is
+# the first release carrying the advisory fixes, and staying inside the 3.x
+# line keeps beautifulsoup4 4.12's selector behaviour intact.
+soupsieve>=3.0.2,<4; python_version >= "3.11.5"
+lxml==6.1.0
 tenacity==9.0.0
 
 # --- Background jobs -----------------------------------------------------
@@ -33,3 +41,14 @@ celery==5.4.0
 
 # --- Observability -------------------------------------------------------
 structlog==24.4.0
+
+# Security pins, raised after a pip-audit run found 53 advisories across the
+# request-handling and authentication path. The ones that mattered most:
+# pyjwt carried 18 advisories and validates every access token, and
+# python-multipart carried 6 and parses every file upload. starlette is pulled
+# in by fastapi, so fastapi was raised to bring a fixed version with it.
+#
+# soupsieve needs an environment marker: versions that fix its advisories
+# require Python >= 3.11.5, the deployed image and CI run 3.12, but a local
+# virtualenv on 3.11.4 would otherwise fail to install at all. The marker
+# fixes production and CI without breaking an older local interpreter.

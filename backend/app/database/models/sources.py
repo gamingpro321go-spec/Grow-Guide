@@ -29,6 +29,7 @@ from app.database.models.enums import (
     KnowledgeCategory,
     PageDiscoveryStatus,
     PermissionStatus,
+    VerificationStatus,
 )
 from app.database.types import GUID, JSONBType, StringArray
 
@@ -603,3 +604,55 @@ class ImageAsset(Base, UUIDPrimaryKeyMixin, TimestampMixin):
     is_downloaded: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     storage_key: Mapped[str | None] = mapped_column(String(1024))
     extra: Mapped[dict] = mapped_column(JSONBType, default=dict)
+
+    # --- fingerprint, set only once the binary has been analysed ---------
+    #
+    # All nullable: an image discovered as metadata has none of this, and
+    # leaving it NULL is how "not analysed" is distinguished from "analysed
+    # and found to be 0x0".
+    #: Byte-exact identity. Two rows sharing this are the same file.
+    content_sha256: Mapped[str | None] = mapped_column(String(64), index=True)
+    #: Difference hash: survives re-encoding and resizing, so it finds the
+    #: same photograph republished by a second site.
+    difference_hash: Mapped[str | None] = mapped_column(String(32), index=True)
+    #: Average hash, kept as a cross-check because it fails differently.
+    average_hash: Mapped[str | None] = mapped_column(String(32), index=True)
+    width: Mapped[int | None] = mapped_column(Integer)
+    height: Mapped[int | None] = mapped_column(Integer)
+    image_format: Mapped[str | None] = mapped_column(String(20))
+    colour_mode: Mapped[str | None] = mapped_column(String(20))
+    size_bytes: Mapped[int | None] = mapped_column(Integer)
+    #: Field photographs often carry GPS. Surfaced rather than ignored so a
+    #: reviewer can decide whether it may be retained or republished.
+    has_exif: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    #: True when the perceptual hash carries too little structure to compare
+    #: (a blank placeholder or a solid-colour spacer). Such rows are excluded
+    #: from perceptual deduplication, which falls back to the exact hash.
+    is_featureless: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    analysed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    #: Why analysis failed, when it did. A corrupt file is recorded as such
+    #: rather than silently left unanalysed.
+    analysis_error: Mapped[str | None] = mapped_column(Text)
+
+    # --- review ----------------------------------------------------------
+    #: No classifier is bundled, so an image is never auto-labelled. This is
+    #: what a person recorded about it.
+    verification_status: Mapped[VerificationStatus] = mapped_column(
+        Enum(VerificationStatus, native_enum=False, length=40),
+        default=VerificationStatus.UNVERIFIED,
+        nullable=False,
+        index=True,
+    )
+    reviewed_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        GUID(), ForeignKey("users.id", ondelete="SET NULL")
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    review_notes: Mapped[str | None] = mapped_column(Text)
+    #: What the image depicts, as recorded by a reviewer. Free text, because
+    #: inventing a taxonomy no one verified would be worse than none.
+    subject_label: Mapped[str | None] = mapped_column(String(300), index=True)
+    #: Set when a reviewer confirmed this row duplicates another. The row is
+    #: kept, matching how merged graph entities and detached evidence are kept.
+    duplicate_of_id: Mapped[uuid.UUID | None] = mapped_column(
+        GUID(), ForeignKey("image_assets.id", ondelete="SET NULL"), index=True
+    )

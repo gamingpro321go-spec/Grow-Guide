@@ -328,8 +328,9 @@ class TestJobsAndOverview:
         overview = client.get("/api/v1/overview", headers=admin_headers).json()
         modules = {m["key"]: m for m in overview["modules"]}
         assert modules["website-collector"]["state"] == "available"
-        assert modules["packages"]["state"] == "planned"
+        assert modules["packages"]["state"] == "available"
         assert modules["packages"]["milestone"] == 5
+        assert modules["publishing"]["state"] == "available"
         # Every module must declare a state so no screen invents data. Asserted
         # as a property rather than a count: the inventory grows as modules are
         # built, and a magic number would just need bumping each time.

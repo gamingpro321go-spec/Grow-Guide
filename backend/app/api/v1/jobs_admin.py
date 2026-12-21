@@ -36,6 +36,7 @@ from app.database.models import (
 )
 from app.database.session import get_db
 from app.services import audit
+from app.workers import inline
 from app.workers import queue as q
 from app.workers.registry import load_builtin_tasks, registered_tasks
 
@@ -289,3 +290,50 @@ def sweep(
             "those that had exhausted their attempts are dead-lettered."
         ),
     }
+
+
+@router.get("/maintenance/execution-model", response_model=dict)
+def get_execution_model(_: User = Depends(require_any_user)) -> dict:
+    """How queued work actually gets run on this deployment.
+
+    Served so an operator never has to infer it from an empty worker list. It
+    states what is guaranteed and, more importantly, what is not.
+    """
+    return inline.execution_model()
+
+
+@router.post("/maintenance/drain", response_model=dict)
+def drain(
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+    max_jobs: int = Query(default=inline.DEFAULT_MAX_JOBS, ge=1, le=25),
+    budget_seconds: float = Query(
+        default=inline.DEFAULT_BUDGET_SECONDS, ge=1.0, le=120.0
+    ),
+) -> dict:
+    """Run a bounded drain of the queue now.
+
+    Strictly bounded on both job count and wall clock, because a request
+    handler that runs an unbounded queue is a request handler that times out.
+    This is not a background worker and the response says so.
+    """
+    result = inline.drain_once(max_jobs=max_jobs, budget_seconds=budget_seconds)
+
+    ip, agent = client_fingerprint(request)
+    audit.record(
+        db,
+        action="job.inline_drain",
+        actor=audit.user_actor(current_user),
+        entity_type="background_job",
+        summary=(
+            f"Bounded drain: {result.jobs_processed} job(s) in "
+            f"{result.duration_seconds:.1f}s, stopped because "
+            f"{result.stopped_because}"
+        ),
+        payload=result.as_dict(),
+        ip_address=ip,
+        user_agent=agent,
+    )
+    db.commit()
+    return result.as_dict()

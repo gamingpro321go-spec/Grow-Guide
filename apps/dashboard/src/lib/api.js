@@ -131,6 +131,11 @@ export const api = {
     request(`/jobs-queue/${id}/cancel`, { method: 'POST', body: payload }),
   retryQueueJob: (id) => request(`/jobs-queue/${id}/retry`, { method: 'POST' }),
   sweepQueue: () => request('/jobs-queue/maintenance/sweep', { method: 'POST' }),
+  queueExecutionModel: () => request('/jobs-queue/maintenance/execution-model'),
+  drainQueue: (params = {}) =>
+    request(`/jobs-queue/maintenance/drain?${new URLSearchParams(params)}`, {
+      method: 'POST',
+    }),
 
   // --- Claims and evidence (Module 1) ------------------------------------
   claims: (params = {}) => request(`/claims?${new URLSearchParams(params)}`),
@@ -180,5 +185,96 @@ export const api = {
   startSpeciesImport: (payload) =>
     request('/taxonomy/imports', { method: 'POST', body: payload }),
 
+  // --- Knowledge graph ---------------------------------------------------
+  graphVocabulary: () => request('/graph/vocabulary'),
+  graphStatistics: () => request('/graph/statistics'),
+  graphEntities: (params = {}) => request(`/graph/entities?${new URLSearchParams(params)}`),
+  graphEntity: (id) => request(`/graph/entities/${id}`),
+  graphEntityRelationships: (id, params = {}) =>
+    request(`/graph/entities/${id}/relationships?${new URLSearchParams(params)}`),
+  graphEntityEvents: (id) => request(`/graph/entities/${id}/events`),
+  graphNeighbourhood: (id, params = {}) =>
+    request(`/graph/entities/${id}/graph?${new URLSearchParams(params)}`),
+  graphRelationships: (params = {}) =>
+    request(`/graph/relationships?${new URLSearchParams(params)}`),
+  graphConflicts: (params = {}) => request(`/graph/conflicts?${new URLSearchParams(params)}`),
+  createGraphEntity: (payload) => request('/graph/entities', { method: 'POST', body: payload }),
+  mergeGraphEntity: (id, payload) =>
+    request(`/graph/entities/${id}/merge`, { method: 'POST', body: payload }),
+  reviewGraphEntity: (id, payload) =>
+    request(`/graph/entities/${id}/review`, { method: 'POST', body: payload }),
+  createGraphRelationship: (payload) =>
+    request('/graph/relationships', { method: 'POST', body: payload }),
+  retireGraphRelationship: (id, payload) =>
+    request(`/graph/relationships/${id}/retire`, { method: 'POST', body: payload }),
+  reviewGraphRelationship: (id, payload) =>
+    request(`/graph/relationships/${id}/review`, { method: 'POST', body: payload }),
+
+  // --- AI intelligence ---------------------------------------------------
+  aiStatus: (params = {}) => request(`/ai/status?${new URLSearchParams(params)}`),
+  aiSearch: (params = {}) => request(`/ai/search?${new URLSearchParams(params)}`),
+  aiAsk: (payload) => request('/ai/ask', { method: 'POST', body: payload }),
+  aiExtractDocument: (documentId, payload) =>
+    request(`/ai/documents/${documentId}/extract`, { method: 'POST', body: payload }),
+
+  // --- Image intelligence ------------------------------------------------
+  imageStatistics: () => request('/images/statistics'),
+  images: (params = {}) => request(`/images?${new URLSearchParams(params)}`),
+  image: (id) => request(`/images/${id}`),
+  imageRetention: (sourceId) => request(`/images/retention/${sourceId}`),
+  imageDuplicates: (params = {}) =>
+    request(`/images/duplicates/candidates?${new URLSearchParams(params)}`),
+  registerImage: (payload) => request('/images', { method: 'POST', body: payload }),
+  reviewImage: (id, payload) =>
+    request(`/images/${id}/review`, { method: 'POST', body: payload }),
+  markImageDuplicate: (id, payload) =>
+    request(`/images/${id}/duplicate-of`, { method: 'POST', body: payload }),
+
+  // --- Research intelligence ---------------------------------------------
+  researchStatistics: () => request('/research/statistics'),
+  researchStudies: (params = {}) =>
+    request(`/research/studies?${new URLSearchParams(params)}`),
+  researchStudy: (id) => request(`/research/studies/${id}`),
+  researchDuplicates: (id) => request(`/research/studies/${id}/duplicates`),
+  validateDoi: (value) =>
+    request(`/research/dois/validate?${new URLSearchParams({ value })}`),
+  documentDois: (documentId) => request(`/research/documents/${documentId}/dois`),
+  claimSupport: (claimId) => request(`/research/claims/${claimId}/support`),
+  createStudy: (payload) => request('/research/studies', { method: 'POST', body: payload }),
+  reviewStudy: (id, payload) =>
+    request(`/research/studies/${id}/review`, { method: 'POST', body: payload }),
+  retractStudy: (id, payload) =>
+    request(`/research/studies/${id}/retraction`, { method: 'POST', body: payload }),
+  mergeStudy: (id, payload) =>
+    request(`/research/studies/${id}/merge`, { method: 'POST', body: payload }),
+  citeStudy: (id, payload) =>
+    request(`/research/studies/${id}/cite`, { method: 'POST', body: payload }),
+
+  // --- Users and roles ---------------------------------------------------
+  roleMatrix: () => request('/users/roles'),
+  userList: (params = {}) => request(`/users?${new URLSearchParams(params)}`),
+  userDetail: (id) => request(`/users/${id}`),
+  myCapabilities: () => request('/users/me/capabilities'),
+  updateUser: (id, payload) => request(`/users/${id}`, { method: 'PATCH', body: payload }),
+  resetUserPassword: (id, payload) =>
+    request(`/users/${id}/password`, { method: 'POST', body: payload }),
+  createUser: (payload) => request('/auth/users', { method: 'POST', body: payload }),
+
+  // --- Cross-cutting quality ---------------------------------------------
+  qualityConflicts: (params = {}) =>
+    request(`/quality/conflicts?${new URLSearchParams(params)}`),
+  qualityDuplicates: (params = {}) =>
+    request(`/quality/duplicates?${new URLSearchParams(params)}`),
+  graphEntityCounts: () => request('/quality/graph-entities/by-type'),
+
   packages: () => request('/packages'),
+
+  // --- Publishing --------------------------------------------------------
+  publishPackage: (payload) =>
+    request('/packages/publish', { method: 'POST', body: payload }),
+  rollbackPackage: (key, payload) =>
+    request(`/packages/${key}/rollback`, { method: 'POST', body: payload }),
+  unpublishPackage: (key, payload) =>
+    request(`/packages/${key}/unpublish`, { method: 'POST', body: payload }),
+  packageVersions: (key) => request(`/packages/${key}/versions`),
 }

@@ -10,17 +10,23 @@ from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.v1 import ai as ai_router
 from app.api.v1 import auth as auth_router
 from app.api.v1 import documents as documents_router
 from app.api.v1 import evidence as evidence_router
+from app.api.v1 import graph as graph_router
+from app.api.v1 import images as images_router
 from app.api.v1 import ingestion as ingestion_router
 from app.api.v1 import jobs_admin as jobs_admin_router
 from app.api.v1 import mobile as mobile_router
 from app.api.v1 import overview as overview_router
 from app.api.v1 import packages as packages_router
+from app.api.v1 import quality as quality_router
+from app.api.v1 import research as research_router
 from app.api.v1 import sources as sources_router
 from app.api.v1 import storage as storage_router
 from app.api.v1 import taxonomy as taxonomy_router
+from app.api.v1 import users as users_router
 from app.collectors.permissions import PermissionDeniedError
 from app.collectors.safety import DomainNotAllowedError, SSRFError
 from app.core.config import settings
@@ -39,6 +45,29 @@ async def lifespan(app: FastAPI):
         raise RuntimeError(
             "SECRET_KEY must be set to a strong value in production."
         )
+
+    # There is no background worker on a free plan, so the only chance to take
+    # queued work is while this process happens to be awake. A startup drain is
+    # bounded and opt-in; a failure here must never stop the API coming up,
+    # because the queue is durable and the work is still there afterwards.
+    if settings.jobs_drain_on_startup:
+        try:
+            from app.workers.inline import drain_once
+
+            result = drain_once()
+            logger.info(
+                "Startup drain: %s job(s) in %.1fs, stopped because %s, %s still ready.",
+                result.jobs_processed,
+                result.duration_seconds,
+                result.stopped_because,
+                result.queue_remaining,
+            )
+        except Exception:
+            logger.exception(
+                "Startup drain failed. The API is starting anyway; queued work "
+                "is durable and remains in the queue."
+            )
+
     yield
     engine.dispose()
 
@@ -163,6 +192,12 @@ app.include_router(ingestion_router.router, prefix=prefix)
 app.include_router(documents_router.router, prefix=prefix)
 app.include_router(taxonomy_router.router, prefix=prefix)
 app.include_router(evidence_router.router, prefix=prefix)
+app.include_router(graph_router.router, prefix=prefix)
+app.include_router(ai_router.router, prefix=prefix)
+app.include_router(images_router.router, prefix=prefix)
+app.include_router(research_router.router, prefix=prefix)
+app.include_router(users_router.router, prefix=prefix)
+app.include_router(quality_router.router, prefix=prefix)
 app.include_router(jobs_admin_router.router, prefix=prefix)
 app.include_router(overview_router.router, prefix=prefix)
 app.include_router(packages_router.router, prefix=prefix)
