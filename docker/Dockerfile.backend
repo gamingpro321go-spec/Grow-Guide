@@ -36,7 +36,9 @@ RUN mkdir -p storage/raw storage/extracted storage/temporary storage/exports
 ENV PYTHONPATH=/app/backend:/app
 
 # Run as a non-root user: source documents are untrusted input.
-RUN chmod +x /app/entrypoint.sh \n && useradd --create-home --uid 10001 foundry \n && chown -R foundry:foundry /app
+RUN chmod +x /app/entrypoint.sh \
+    && useradd --create-home --uid 10001 foundry \
+    && chown -R foundry:foundry /app
 USER foundry
 
 EXPOSE 8000
