@@ -50,6 +50,29 @@ The part that makes it unusual is what it refuses to do:
   an administrator credential. It reads published packages and a small set of
   deliberately public endpoints.
 
+## 2a. Where the code lives
+
+Two repositories, deliberately separate. The backend and dashboard ship
+together because they are versioned together; the app ships on its own cadence
+through an app store, so coupling it to a backend release would make every API
+tweak an app release.
+
+| Project | Repository | Branch |
+|---|---|---|
+| Foundry (backend + dashboard) | <https://github.com/gamingpro321go-spec/Grow-Guide> | `main` |
+| Android app | <https://github.com/gamingpro321go-spec/Grow-Guide-App> | `master` |
+
+Local checkouts:
+
+| Project | Path |
+|---|---|
+| Foundry | `S:\Grow-Guide-Foundary\growguide-knowledge` |
+| Android | `S:\Agri-Guide\growguide-android` |
+
+The app talks to Foundry over the public `/api/v1/mobile/*` endpoints and holds
+no credential, which is why the two can be released independently without
+anything breaking.
+
 ## 3. Running Foundry locally
 
 ```bash
@@ -319,7 +342,7 @@ that stays awake. It consumes the same queue and costs nothing.
 
 | Symptom | Likely cause and fix |
 |---|---|
-| Dashboard shows "Cannot reach the Foundry API" | Backend asleep or down. Wait ~50 s for a cold start, then check `/health`. |
+| Dashboard shows "Cannot reach the Foundry API at ..." | The message now names the URL it tried. Check that URL is the backend. On free hosting the first request after idle takes ~50 s, so try once more. The login screen shows which API the bundle is pointed at. |
 | `/health` returns 200 but `/health/ready` returns 503 | The API is up, the **database is not**. Check Supabase is awake and `DATABASE_URL` is correct. This is the endpoint to alert on. |
 | Login returns 429 | Rate limit — 10 attempts a minute. Wait and retry. |
 | Ingestion returns 403 | The source lacks `extraction_allowed` **with a recorded legal basis**. |

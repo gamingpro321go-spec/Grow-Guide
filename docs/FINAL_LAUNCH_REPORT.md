@@ -83,6 +83,8 @@ want it.
 | First merge commit | `af44581` |
 | **Final merge commit** | **`195b254`** |
 | Actions URL | <https://github.com/gamingpro321go-spec/Grow-Guide/actions> |
+| Foundry repository | <https://github.com/gamingpro321go-spec/Grow-Guide> (`main`) |
+| Android repository | <https://github.com/gamingpro321go-spec/Grow-Guide-App> (`master`) |
 
 ## 5. Deployment status — verified with real requests
 
@@ -305,3 +307,55 @@ It also, today, has nothing to say — because no source has granted permission.
 That is a correct state for a system with these guarantees, and it is the only
 thing standing between here and a pilot. The next step is not more code. It is
 one signed permission from one agricultural authority.
+
+---
+
+## 16. Post-launch fixes
+
+### The dashboard could not reach the API at all
+
+Reported as *"Cannot reach the Foundry API. Is the backend running on port
+8000?"* on every login attempt.
+
+Cause: the deployed bundle contained **no backend URL**. `VITE_API_BASE_URL`
+was not set when the host built it, so the base string was empty and every
+request went to the dashboard's own origin, which serves no API. The error text
+then blamed port 8000 — advice that is only ever correct on a developer's
+machine.
+
+This was also a gap in my earlier verification. I had reported Vercel as
+working on the strength of the login page returning 200 and the *backend*
+sending CORS headers. Neither of those checks the one thing that mattered:
+whether the browser bundle knows where the API is.
+
+Fixed in three parts:
+
+1. `resolveApiBase()` now tries an explicit `VITE_API_BASE_URL` first, falls
+   back to an empty base on localhost so the Vite dev proxy still works, and
+   otherwise uses the known production API. A single unset build variable can
+   no longer produce a working-looking site that cannot talk to anything.
+2. The network error names the URL it actually tried, and mentions the ~50 s
+   free-tier cold start.
+3. The login screen displays the resolved API base, because a dashboard
+   pointed at the wrong API looks identical to one with a broken backend.
+
+Verified against production, not inferred:
+
+| Check | Result |
+|---|---|
+| Backend URL present in the live bundle | **yes** |
+| Old "port 8000" message | **gone** |
+| Login POST with the dashboard `Origin` | **401** for bad credentials, correct CORS headers |
+| CORS preflight with `Authorization` | **200**, `Authorization` in `access-control-allow-headers` |
+| Real login → `/auth/me` → `/overview` → `/users/roles` → `/graph/statistics` → `/ai/configuration` | **all 200** |
+
+### Administrator account
+
+A second administrator was created for the operator and verified by signing in
+against production. The password was written to the gitignored
+`ADMIN_PASSWORD.txt` and **never printed to a terminal or a transcript**: both
+persist and get copied, and neither can be un-shared. Change it on first
+sign-in and delete the file.
+
+Two administrators now exist. Keep it that way — the platform refuses to
+deactivate or demote the last remaining one.
