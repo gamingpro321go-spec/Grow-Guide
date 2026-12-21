@@ -38,6 +38,18 @@ function resolveApiBase() {
 
 const API_BASE = resolveApiBase()
 
+/**
+ * Liveness check, outside the /api/v1 prefix and without a token.
+ *
+ * Separate from `request()` because /health is not under /api/v1 and must not
+ * acquire the prefix. Duplicating the fetch here would be worse: the
+ * classification logic is the valuable part, so this reuses it by calling
+ * through with an absolute path override.
+ */
+export async function health({ timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
+  return request('/health', { timeoutMs, absolute: true })
+}
+
 /** Where this bundle will send requests. Shown on the login screen. */
 export function apiBaseUrl() {
   return API_BASE || window.location.origin
@@ -54,15 +66,72 @@ export function setToken(token) {
   else localStorage.removeItem(TOKEN_KEY)
 }
 
+/**
+ * Why a request failed, as distinct cases.
+ *
+ * These exist because a cold start and a dead backend were previously
+ * indistinguishable, and both were reported as "cannot reach the API". The
+ * host spins an idle free service down; the next request is answered by the
+ * platform edge with its own 502 page, which carries **no
+ * Access-Control-Allow-Origin header**. The browser therefore blocks it and
+ * `fetch` throws, so a service that is merely waking up looks exactly like one
+ * that is unreachable — and an operator is told to check their network when
+ * all they needed to do was wait.
+ *
+ * An invalid password must never land in any of these. It is a normal 401 and
+ * is reported as such.
+ */
+export const FailureKind = {
+  /** fetch() threw: DNS, TLS, offline, or a CORS rejection. */
+  UNREACHABLE: 'unreachable',
+  /** The edge answered but the application is not up: 502, 503, 504. */
+  STARTING: 'starting',
+  /** The request exceeded its deadline. */
+  TIMEOUT: 'timeout',
+  /** The API answered and rejected the credentials. */
+  INVALID_CREDENTIALS: 'invalid_credentials',
+  /** The API is up but its database or storage is not. */
+  DEPENDENCY_UNAVAILABLE: 'dependency_unavailable',
+  /** Anything else the API reported. */
+  API_ERROR: 'api_error',
+}
+
 export class ApiError extends Error {
-  constructor(message, status, body) {
+  constructor(message, status, body, kind = FailureKind.API_ERROR) {
     super(message)
     this.status = status
     this.body = body
+    this.kind = kind
+  }
+
+  /** Whether waiting and trying again could plausibly help. */
+  get isTransient() {
+    return (
+      this.kind === FailureKind.STARTING ||
+      this.kind === FailureKind.TIMEOUT ||
+      this.kind === FailureKind.UNREACHABLE
+    )
   }
 }
 
-async function request(path, { method = 'GET', body, form, headers = {} } = {}) {
+/** Statuses the platform edge returns when the application is not running. */
+const STARTING_STATUSES = new Set([502, 503, 504])
+
+/** How long a single request may take before it is abandoned. */
+export const REQUEST_TIMEOUT_MS = 30000
+
+async function request(
+  path,
+  {
+    method = 'GET',
+    body,
+    form,
+    headers = {},
+    timeoutMs = REQUEST_TIMEOUT_MS,
+    // /health lives outside /api/v1, so it opts out of the prefix.
+    absolute = false,
+  } = {},
+) {
   const token = getToken()
   const finalHeaders = { ...headers }
   if (token) finalHeaders.Authorization = `Bearer ${token}`
@@ -76,26 +145,57 @@ async function request(path, { method = 'GET', body, form, headers = {} } = {}) 
     finalHeaders['Content-Type'] = 'application/json'
   }
 
+  // A request with no deadline can hang until the browser gives up, which
+  // looks like nothing happening at all.
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+
   let response
   try {
-    response = await fetch(`${API_BASE}/api/v1${path}`, {
+    const url = absolute ? `${API_BASE}${path}` : `${API_BASE}/api/v1${path}`
+    response = await fetch(url, {
       method,
       headers: finalHeaders,
       body: payload,
+      signal: controller.signal,
     })
   } catch (networkError) {
-    // Name the URL that actually failed. The previous message asked whether
-    // the backend was running on port 8000, which told a production user
-    // nothing and pointed them at the wrong machine.
-    const target = API_BASE || window.location.origin
+    const target = apiBaseUrl()
+    if (networkError?.name === 'AbortError') {
+      throw new ApiError(
+        `The Foundry API at ${target} did not answer within ` +
+          `${Math.round(timeoutMs / 1000)} seconds.`,
+        0,
+        null,
+        FailureKind.TIMEOUT,
+      )
+    }
+    // fetch() throws for a blocked cross-origin response as well as for a
+    // genuine network failure, so these cannot be told apart from here. The
+    // message says so rather than asserting one of them.
     throw new ApiError(
-      `Cannot reach the Foundry API at ${target}. ` +
-        'On a free host the first request after idle can take about 50 ' +
-        'seconds while the service wakes up, so try once more. If it keeps ' +
-        'failing, check that the backend is running and that this origin is ' +
-        'allowed by its CORS settings.',
+      `Cannot reach the Foundry API at ${target}. The request did not ` +
+        'complete, which means the server is unreachable or its response was ' +
+        'blocked by the browser because this origin is not in its allowed ' +
+        'list.',
       0,
       null,
+      FailureKind.UNREACHABLE,
+    )
+  } finally {
+    clearTimeout(timer)
+  }
+
+  if (STARTING_STATUSES.has(response.status)) {
+    // The edge answered, the application did not. On a free plan this is
+    // almost always a service waking from idle.
+    throw new ApiError(
+      `The Foundry API at ${apiBaseUrl()} is starting up and is not ready ` +
+        'yet. On a free host this takes up to about a minute after a period ' +
+        'of inactivity.',
+      response.status,
+      null,
+      FailureKind.STARTING,
     )
   }
 
@@ -117,9 +217,58 @@ async function request(path, { method = 'GET', body, form, headers = {} } = {}) 
     const message = Array.isArray(detail)
       ? detail.map((d) => `${d.loc?.slice(1).join('.') ?? 'field'}: ${d.msg}`).join('; ')
       : detail || `Request failed (HTTP ${response.status})`
-    throw new ApiError(message, response.status, parsed)
+    // A 401 is the API working correctly and rejecting the credentials. It
+    // must never be dressed up as a network problem: telling someone to check
+    // their connection when they mistyped a password wastes their time and
+    // hides the real answer.
+    const kind =
+      response.status === 401
+        ? FailureKind.INVALID_CREDENTIALS
+        : FailureKind.API_ERROR
+    throw new ApiError(message, response.status, parsed, kind)
   }
   return parsed
+}
+
+/**
+ * Wait until the API is awake, without sending any credentials.
+ *
+ * A free-tier service spins down when idle, and the first request afterwards
+ * is answered by the platform edge rather than the application. This polls the
+ * unauthenticated health endpoint until it answers, so the password is sent
+ * once, to a server known to be listening.
+ *
+ * Deliberately bounded, and deliberately credential-free: retrying a login
+ * means resubmitting a password the user only typed once, which is not a thing
+ * to do on their behalf.
+ *
+ * @returns {Promise<{awake: boolean, attempts: number, lastError: ApiError|null}>}
+ */
+export async function awaitApiReady({
+  attempts = 4,
+  delayMs = 4000,
+  timeoutMs = 20000,
+  onAttempt = null,
+} = {}) {
+  let lastError = null
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    if (onAttempt) onAttempt(attempt, attempts)
+    try {
+      await health({ timeoutMs })
+      return { awake: true, attempts: attempt, lastError: null }
+    } catch (error) {
+      lastError = error
+      // A definite answer means the server is up; stop immediately. Only a
+      // starting, timing-out or unreachable server is worth waiting for.
+      if (!(error instanceof ApiError) || !error.isTransient) {
+        return { awake: true, attempts: attempt, lastError: error }
+      }
+      if (attempt < attempts) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs))
+      }
+    }
+  }
+  return { awake: false, attempts, lastError }
 }
 
 export const api = {

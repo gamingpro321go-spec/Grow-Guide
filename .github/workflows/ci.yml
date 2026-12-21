@@ -89,6 +89,12 @@ jobs:
       - name: Install
         run: npm ci
 
+      - name: Tests
+        # Added after the production login incident: the API base resolution,
+        # failure classification and cold-start warm-up are all pure logic,
+        # and a broken login should fail here rather than in production.
+        run: npm run test
+
       - name: Build
         run: npm run build
 
