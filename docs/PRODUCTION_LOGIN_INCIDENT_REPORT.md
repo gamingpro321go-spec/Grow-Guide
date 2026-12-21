@@ -217,6 +217,14 @@ every step:
 The Dashboard job's **Tests** step is new in this commit, so the 21 login tests
 ran in CI, not only locally.
 
+A second run of the same commit, triggered by the push to `main`, was
+**cancelled** by the workflow's concurrency group when the documentation commit
+landed seconds later. That is expected and not a failure: the identical tree had
+already passed on the branch run above. The documentation commit `92425fe`,
+which is the current `main`, then ran CI to completion on both branches —
+**success** on `main` (run 50762042223) and on `feat/knowledge-platform` (run
+50762069261). So the released `main` has a green run of its own.
+
 The complete diff was inspected before merging: 7 files, +2953 / −63. Of those
 insertions, 2220 are `package-lock.json` (the vitest and jsdom dev-dependency
 trees) and 311 are the new test file. The production-code change is 175 lines in
