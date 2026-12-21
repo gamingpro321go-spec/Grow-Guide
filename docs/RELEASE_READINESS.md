@@ -13,7 +13,7 @@ so rather than guessing.
 
 | Area | Status | Evidence |
 |---|---|---|
-| Backend | **PASS locally, FAIL in CI on 5d9ccd1** | Local suite exit 0 and `ruff` clean; CI's `Tests` step failed on Python 3.12. See the gate section. |
+| Backend | **PASS** | Green locally and in CI on `7db7a79`; `ruff` clean. |
 | Database | **PASS** | Supabase: 54 tables, **zero ORM drift**, migration head applied. RLS now enabled on 53 tables. |
 | Dashboard | **PASS** | Production `vite build` clean; 28 pages; 27 of 29 modules available. |
 | Android | **PASS** (static) / **NOT TESTED** (device) | `npx eslint .` → 0 errors; `expo export` → 710 modules, 2.1 MB Hermes bundle. No emulator or device available. |
@@ -21,7 +21,7 @@ so rather than guessing.
 | Knowledge pipeline | **PASS** | End-to-end test walks source → permission → document → claim → evidence → graph → review → search → answer → package → offline read. |
 | Offline mode | **PASS** | Published package opened as read-only SQLite with no network; the recommendation and its attribution both survived. |
 | Security | **PASS with one fix applied** | RLS was disabled on all 54 tables and is now enabled. 53 dependency advisories resolved. Buckets private. No secrets in the bundle. |
-| CI/CD | **FIXED, re-verifying** | CI only ran on `main`, so this branch had never been tested. Now runs on `feat/**` — and its first run immediately found two real faults. |
+| CI/CD | **PASS** | Now runs on `feat/**`. Its first runs found three real faults, all fixed; all 4 jobs green on `7db7a79`. |
 | Deployment | **BLOCKED** | The Render service is unresponsive. Root cause identified and fixed in code, but the fix is on the feature branch and Render deploys from `main`. |
 
 ---
@@ -229,7 +229,7 @@ Run against `feat/knowledge-platform`. **Nothing was merged or deployed.**
 | # | Check | Result | Evidence |
 |---|---|---|---|
 | 1 | Remote commit verified | **PASS** | `origin/feat/knowledge-platform` = local HEAD; `origin/main` still `ed5520f` |
-| 2 | Feature-branch CI | **FAIL — merge blocker** | `5d9ccd1`: 2 of 4 jobs failed. `36de4e2`: secret scan fixed, **Backend Tests still fails with pytest exit code 4**. |
+| 2 | Feature-branch CI | **PASS on `7db7a79`** | All 4 jobs green: Backend, Dashboard, Android, Secret scan. Run 50716175272. |
 | 3 | Migration history reviewed | **PASS** | 10 revisions, linear, no branches or merge points |
 | 4 | Backend access with production role | **PASS** | Connects as `postgres`, `rolbypassrls = true`; reads verified on 4 tables |
 | 5 | 54th table RLS status | **PASS, by design** | `alembic_version` is intentionally excluded |
@@ -352,3 +352,55 @@ cannot be confirmed from here: the same file produces exit 0 locally on Python
 **Blocked on:** the CI job log. `GET /actions/jobs/{id}/logs` returns 403
 without an authenticated token, and no Python 3.12 is installed locally
 (3.11.4 and 3.14 only), so CI's interpreter cannot be reproduced here.
+
+
+## Check 2, resolved — the three faults CI found
+
+CI had never run on this branch. Once it did, it found three genuine faults in
+three runs. None would have been caught by any local run, which is the whole
+argument for having fixed the trigger first.
+
+| Run | Fault | Fix |
+|---|---|---|
+| `5d9ccd1` | Secret scan matched its own `PATTERN` line | Exclude `.github` and `.venv` |
+| `5d9ccd1` | Backend tests: pytest **exit 4** | see below |
+| `36de4e2` | Backend tests: still exit 4 | — |
+| `7db7a79` | — | **all four jobs green** |
+
+### The real cause of exit 4
+
+`ModuleNotFoundError: No module named 'docx'`, raised importing
+`tests/conftest.py` → `app.main` → documents router → processing →
+`app.extractors.office`, which does `from docx import Document` at module top
+level. Collection died before a single test ran, which is exactly why pytest
+reported a *usage error* rather than a test failure — and why two earlier
+hypotheses (soupsieve, then marker registration) both looked plausible and were
+both wrong.
+
+**python-docx was never missing.** It is pinned at `1.1.2` in
+`requirements-extraction.txt`, and the production image installs that file
+alongside `requirements.txt`. CI installed only `requirements-dev.txt`, so **CI
+and production had different dependency sets and CI was testing a
+configuration nobody ships**. CI now installs both, exactly as the Dockerfile
+does.
+
+### Audit of every other import
+
+Every third-party top-level import under `backend/app` was checked against all
+four manifests. No other undeclared runtime dependency. `pytesseract` is the
+single unpinned import and is correct by design: commented out in the manifest
+and imported lazily inside `try/except`, so a missing OCR engine degrades
+instead of crashing.
+
+### A claim in the manifest that was not true
+
+`requirements-extraction.txt` stated these dependencies were optional because
+"discovery-only operation needs none of these". They are not optional:
+`office.py` and `pdf.py` import python-docx, openpyxl, pypdf and pdfminer.six
+at module top level, so `app.main` cannot be imported without them — which is
+what made this bug possible at all. The header now says so.
+
+Making the optionality real means moving those imports into the functions that
+use them, as `ocr.py` already does for pytesseract. Worth doing, and
+deliberately **not** done here: restructuring the extraction engine's imports
+inside a release-gate commit is the risk a release gate exists to prevent.
