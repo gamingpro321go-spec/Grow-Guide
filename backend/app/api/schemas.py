@@ -1852,3 +1852,57 @@ class PackageRollbackRequest(BaseModel):
 class PackageUnpublishRequest(BaseModel):
     version: str = Field(min_length=1, max_length=50)
     reason: str = Field(min_length=3, max_length=500)
+
+
+# --- Language coverage ----------------------------------------------------
+
+
+class LanguageRowRead(BaseModel):
+    code: str
+    label: str
+    # True for a language the platform is built to serve, so a gap shows as a
+    # zero row rather than being absent from the report entirely.
+    is_target: bool
+    documents: int = 0
+    sections: int = 0
+    knowledge_records: int = 0
+    claims: int = 0
+    # The figure that decides whether the app can answer in this language.
+    approved_claims: int = 0
+    species_names: int = 0
+    translations: int = 0
+
+
+class LanguageCoverageResponse(BaseModel):
+    languages: list[LanguageRowRead] = Field(default_factory=list)
+    total_translations: int = 0
+    machine_translations: int = 0
+    translations_needing_expert_review: int = 0
+    # Stated explicitly: there is no translation pipeline.
+    has_translation_pipeline: bool = False
+    notice: str
+    caveats: list[str] = Field(default_factory=list)
+
+
+# --- AI configuration -----------------------------------------------------
+
+
+class AiConfigurationResponse(BaseModel):
+    """Effective runtime AI configuration. Never contains a key."""
+
+    provider: str
+    model: str | None = None
+    endpoint: str | None = None
+    available: bool
+    degraded: bool
+    detail: str
+    models_installed: list[str] = Field(default_factory=list)
+    # Booleans only. A configured key is reported as present, never echoed.
+    anthropic_key_configured: bool = False
+    google_key_configured: bool = False
+    timeout_seconds: float
+    probe_cache_seconds: float
+    # Where inference actually happens, which is the fact most easily misread.
+    inference_location: str
+    production_behaviour: str
+    notices: list[str] = Field(default_factory=list)

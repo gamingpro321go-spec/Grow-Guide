@@ -270,8 +270,15 @@ MODULES: tuple[ModuleStatus, ...] = (
         key="languages",
         label="Language Management",
         milestone=4,
-        state="planned",
-        detail="Translation provenance tables are migrated and ready.",
+        state="available",
+        detail=(
+            "Per-language coverage across documents, sections, claims, species "
+            "names and translation rows, counted from stored content. A "
+            "coverage report, not a translation engine: there is no translation "
+            "pipeline, and the screen says so. Approved claims are highlighted "
+            "because a language with documents but none of those cannot answer "
+            "a question."
+        ),
     ),
     ModuleStatus(
         key="packages",
@@ -313,8 +320,13 @@ MODULES: tuple[ModuleStatus, ...] = (
         key="ai-configuration",
         label="AI Configuration",
         milestone=4,
-        state="in_progress",
-        detail="Model registry is migrated; provider keys are read from the server environment.",
+        state="available",
+        detail=(
+            "The effective AI configuration, probed live rather than read from "
+            "a saved form. Reports where inference actually runs, which decides "
+            "whether production generates answers or quotes them. Keys are "
+            "reported as present or absent and are never returned or displayed."
+        ),
     ),
     ModuleStatus(
         key="users-roles",

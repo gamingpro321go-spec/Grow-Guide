@@ -3,6 +3,7 @@ import AppLayout from './layouts/AppLayout.jsx'
 import { useAuth } from './lib/auth.jsx'
 import { Spinner } from './components/States.jsx'
 
+import AiConfiguration from './pages/AiConfiguration.jsx'
 import AiIntelligence from './pages/AiIntelligence.jsx'
 import AuditLogs from './pages/AuditLogs.jsx'
 import DataSources from './pages/DataSources.jsx'
@@ -16,6 +17,7 @@ import ImageLibrary from './pages/ImageLibrary.jsx'
 import Inventory from './pages/Inventory.jsx'
 import JobDetail from './pages/JobDetail.jsx'
 import JobQueue from './pages/JobQueue.jsx'
+import LanguageManagement from './pages/LanguageManagement.jsx'
 import KnowledgeGraph from './pages/KnowledgeGraph.jsx'
 import Login from './pages/Login.jsx'
 import ModulePage from './pages/ModulePage.jsx'
@@ -49,25 +51,6 @@ function RequireAuth({ children }) {
 // Screens awaiting a later milestone. Each states its real backing table count
 // and the precondition for data to appear, rather than showing sample data.
 const PENDING_MODULES = [
-  {
-    path: '/languages',
-    moduleKey: 'languages',
-    title: 'Language Management',
-    requirement: ['Approved knowledge must exist before it can be translated.'],
-    milestoneWork:
-      'Local names, transliteration, agricultural terminology dictionaries and translation provenance. Machine-translated dosages and treatment advice are never auto-approved.',
-  },
-  {
-    path: '/ai-configuration',
-    moduleKey: 'ai-configuration',
-    title: 'AI Configuration',
-    requirement: [
-      'Provider API keys are read from the server environment and are never sent to the browser.',
-      'Model output is always a candidate, never approved knowledge.',
-    ],
-    milestoneWork:
-      'Model registry editing with token limits, timeouts, retries and cost tracking per provider.',
-  },
 ]
 
 // The domain screens are views onto the knowledge graph filtered by entity
@@ -156,6 +139,8 @@ export default function App() {
         <Route path="/research" element={<Research />} />
         <Route path="/knowledge" element={<ExtractedKnowledge />} />
         <Route path="/publishing" element={<Publishing />} />
+        <Route path="/languages" element={<LanguageManagement />} />
+        <Route path="/ai-configuration" element={<AiConfiguration />} />
         <Route path="/conflicts" element={<QualityReview mode="conflicts" />} />
         <Route path="/duplicates" element={<QualityReview mode="duplicates" />} />
         {DOMAIN_SCREENS.map((screen) => (

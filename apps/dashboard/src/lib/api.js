@@ -267,6 +267,10 @@ export const api = {
     request(`/quality/duplicates?${new URLSearchParams(params)}`),
   graphEntityCounts: () => request('/quality/graph-entities/by-type'),
 
+  languageCoverage: () => request('/languages/coverage'),
+  aiConfiguration: (params = {}) =>
+    request(`/ai/configuration?${new URLSearchParams(params)}`),
+
   packages: () => request('/packages'),
 
   // --- Publishing --------------------------------------------------------
