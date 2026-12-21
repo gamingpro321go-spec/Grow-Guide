@@ -45,7 +45,19 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
+          # requirements-extraction.txt is NOT optional for an import of
+          # app.main, however much its own header used to imply otherwise.
+          # app/extractors/office.py does `from docx import Document` at module
+          # top level, and app.main -> documents router -> processing ->
+          # app.extractors reaches it on every start. Installing only
+          # requirements-dev.txt gave CI a different dependency set from the
+          # production image (which installs both), so CI died with
+          # ModuleNotFoundError: No module named 'docx' before a single test
+          # ran -- pytest exit code 4, a usage error, not a test failure.
+          #
+          # Matching the Dockerfile exactly is the point: a CI environment that
+          # differs from production tests something nobody ships.
+          pip install -r requirements-dev.txt -r requirements-extraction.txt
 
       - name: Lint
         run: ruff check .
