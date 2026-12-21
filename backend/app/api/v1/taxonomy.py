@@ -253,7 +253,11 @@ def start_import(
     try:
         # Validate the selection before any network call, so a bad family name
         # fails fast instead of part-way through an import.
-        selected = resolve_families(families=payload.families, groups=payload.groups)
+        selected = (
+            {}
+            if payload.species and not payload.families and not payload.groups
+            else resolve_families(families=payload.families, groups=payload.groups)
+        )
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
@@ -264,6 +268,7 @@ def start_import(
             db,
             families=payload.families,
             groups=payload.groups,
+            species_names=payload.species,
             max_species=payload.max_species,
             per_family_limit=payload.per_family_limit,
             vernacular_limit=payload.vernacular_limit,
@@ -289,7 +294,8 @@ def start_import(
             f"GBIF import {result.status}: "
             f"{result.counters.species_created} created, "
             f"{result.counters.species_updated} updated "
-            f"across {len(selected)} families"
+            f"across {len(selected)} families and "
+            f"{len(payload.species or [])} named species"
         ),
         payload=result.as_dict(),
         ip_address=ip,

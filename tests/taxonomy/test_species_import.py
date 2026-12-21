@@ -70,13 +70,20 @@ class FakeClient:
         *,
         vernacular: dict[int, list[GbifVernacularName]] | None = None,
         synonyms: dict[int, list[GbifTaxon]] | None = None,
+        matches: dict[str, GbifTaxon | None] | None = None,
     ) -> None:
         self._pages = pages
         self._vernacular = vernacular or {}
         self._synonyms = synonyms or {}
+        self._matches = matches or {}
         self.vernacular_calls: list[int] = []
         self.synonym_calls: list[int] = []
+        self.match_calls: list[str] = []
         self.closed = False
+
+    def match_name(self, name: str) -> GbifTaxon | None:
+        self.match_calls.append(name)
+        return self._matches.get(name)
 
     def backbone_dataset(self) -> dict:
         return {
@@ -421,3 +428,204 @@ class TestLanguageMapping:
     @pytest.mark.parametrize("code", ["fin", "deu", "", None, "zzz"])
     def test_a_language_the_platform_does_not_serve_is_dropped(self, code) -> None:
         assert map_language(code) is None
+
+
+class TestNamedSpeciesImport:
+    """Importing specific crops by name.
+
+    This path exists because a family slice cannot reach a named crop: the
+    first 150 species of the 14,546 in Poaceae arrived in production with
+    neither rice nor wheat in them, which made the catalogue useless for the
+    crops Indian farming actually runs on.
+
+    Most of what follows is refusal. GBIF's matcher fuzzy-matches by default,
+    so an unguarded lookup would file a different organism under the requested
+    name -- the same failure the verified-family table exists to prevent, only
+    harder to notice, because the record looks entirely plausible.
+    """
+
+    def test_imports_a_named_species_with_no_family_selected(
+        self, db: Session
+    ) -> None:
+        rice = taxon(2703465, "Oryza sativa L.", family="Poaceae", genus="Oryza")
+        client = FakeClient({}, matches={"Oryza sativa": rice})
+
+        result = import_species(
+            db, species_names=["Oryza sativa"], client=client, vernacular_limit=0
+        )
+
+        assert result.counters.species_created == 1
+        stored = db.scalars(select(Species)).all()
+        assert [sp.accepted_name for sp in stored] == ["Oryza sativa"]
+        assert stored[0].family == "Poaceae"
+
+    def test_imported_species_is_not_marked_verified(self, db: Session) -> None:
+        # Nomenclature from an automated import is machine-extracted, however
+        # authoritative the source: a human has still not checked it.
+        rice = taxon(2703465, "Oryza sativa L.", family="Poaceae", genus="Oryza")
+        client = FakeClient({}, matches={"Oryza sativa": rice})
+
+        import_species(
+            db, species_names=["Oryza sativa"], client=client, vernacular_limit=0
+        )
+
+        stored = db.scalars(select(Species)).one()
+        assert stored.verification_status == VerificationStatus.MACHINE_EXTRACTED
+
+    def test_fuzzy_match_to_a_different_organism_is_refused(
+        self, db: Session
+    ) -> None:
+        # The important one. GBIF answers a misspelling with its best guess, and
+        # storing that under the requested name files the wrong organism as a
+        # crop. Nothing downstream could detect it.
+        wrong = taxon(1, "Oryza rufipogon Griff.", family="Poaceae", genus="Oryza")
+        client = FakeClient({}, matches={"Oryza sative": wrong})
+
+        result = import_species(
+            db, species_names=["Oryza sative"], client=client, vernacular_limit=0
+        )
+
+        assert result.counters.species_created == 0
+        assert result.counters.species_skipped == 1
+        assert not db.scalars(select(Species)).all()
+        assert any("refused" in note and "rufipogon" in note for note in result.counters.notes)
+
+    def test_higher_rank_match_is_refused(self, db: Session) -> None:
+        # A genus-level match would enter the catalogue as though it were a
+        # species, and every claim later attached to it would be mis-scoped.
+        genus_hit = taxon(
+            2, "Oryza", family="Poaceae", genus="Oryza", canonical="Oryza", rank="GENUS"
+        )
+        client = FakeClient({}, matches={"Oryza": genus_hit})
+
+        result = import_species(
+            db, species_names=["Oryza"], client=client, vernacular_limit=0
+        )
+
+        assert result.counters.species_created == 0
+        assert any("rank" in note for note in result.counters.notes)
+
+    def test_synonym_is_refused_as_a_catalogue_entry(self, db: Session) -> None:
+        syn = taxon(
+            3, "Oryza latifolia Desv.", status="SYNONYM", family="Poaceae", genus="Oryza"
+        )
+        client = FakeClient({}, matches={"Oryza latifolia": syn})
+
+        result = import_species(
+            db, species_names=["Oryza latifolia"], client=client, vernacular_limit=0
+        )
+
+        assert result.counters.species_created == 0
+        assert not db.scalars(select(Species)).all()
+
+    def test_species_outside_the_verified_families_is_refused(
+        self, db: Session
+    ) -> None:
+        # Keeps the catalogue inside the agricultural scope the family table
+        # defines, rather than letting any organism in through a name.
+        offpiste = taxon(4, "Panthera tigris L.", family="Felidae", genus="Panthera")
+        client = FakeClient({}, matches={"Panthera tigris": offpiste})
+
+        result = import_species(
+            db, species_names=["Panthera tigris"], client=client, vernacular_limit=0
+        )
+
+        assert result.counters.species_created == 0
+        assert any("outside the verified" in note for note in result.counters.notes)
+
+    def test_unmatched_name_is_recorded_not_silently_dropped(
+        self, db: Session
+    ) -> None:
+        client = FakeClient({}, matches={})
+
+        result = import_species(
+            db, species_names=["Nonexistent planta"], client=client, vernacular_limit=0
+        )
+
+        assert result.counters.species_skipped == 1
+        assert any("no match" in note for note in result.counters.notes)
+
+    def test_vernacular_names_are_fetched_for_named_species(
+        self, db: Session
+    ) -> None:
+        # The bilingual requirement rides on these: a Tamil crop name reaches
+        # the catalogue only if the vernacular lookup runs on this path too.
+        rice = taxon(2703465, "Oryza sativa L.", family="Poaceae", genus="Oryza")
+        client = FakeClient(
+            {},
+            matches={"Oryza sativa": rice},
+            vernacular={
+                2703465: [
+                    GbifVernacularName(name="Rice", language="eng"),
+                    GbifVernacularName(name="நெல்", language="tam"),
+                ]
+            },
+        )
+
+        result = import_species(
+            db, species_names=["Oryza sativa"], client=client, vernacular_limit=5
+        )
+
+        assert result.counters.names_created == 2
+        assert client.vernacular_calls == [2703465]
+        stored = db.scalars(select(SpeciesName)).all()
+        tamil = [n for n in stored if n.language_code == map_language("tam")]
+        # The Tamil word must survive intact, combining marks and all.
+        assert tamil and tamil[0].name == "நெல்"
+
+    def test_rerunning_a_named_import_updates_rather_than_duplicates(
+        self, db: Session
+    ) -> None:
+        rice = taxon(2703465, "Oryza sativa L.", family="Poaceae", genus="Oryza")
+        client = FakeClient({}, matches={"Oryza sativa": rice})
+
+        import_species(
+            db, species_names=["Oryza sativa"], client=client, vernacular_limit=0
+        )
+        again = import_species(
+            db, species_names=["Oryza sativa"], client=client, vernacular_limit=0
+        )
+
+        assert again.counters.species_created == 0
+        assert again.counters.species_updated == 1
+        assert len(db.scalars(select(Species)).all()) == 1
+
+    def test_a_species_only_request_does_not_also_import_every_family(
+        self, db: Session
+    ) -> None:
+        # resolve_families() treats an empty selection as every verified
+        # family, which is correct for a bare import and wrong here: naming one
+        # crop must not quietly pull in a slice of all 41 families.
+        rice = taxon(2703465, "Oryza sativa L.", family="Poaceae", genus="Oryza")
+        bananas = [taxon(100 + i, f"Musa test{i}") for i in range(3)]
+        client = FakeClient({MUSACEAE: [bananas]}, matches={"Oryza sativa": rice})
+
+        import_species(
+            db, species_names=["Oryza sativa"], client=client, vernacular_limit=0
+        )
+
+        names = {sp.accepted_name for sp in db.scalars(select(Species)).all()}
+        assert names == {"Oryza sativa"}
+
+    def test_named_species_run_before_a_family_ceiling_can_exhaust_the_budget(
+        self, db: Session
+    ) -> None:
+        # A max_species ceiling must not starve the specifically requested crop
+        # behind a bulk family slice that happens to be listed first.
+        rice = taxon(2703465, "Oryza sativa L.", family="Poaceae", genus="Oryza")
+        bananas = [taxon(100 + i, f"Musa test{i}") for i in range(5)]
+        client = FakeClient(
+            {MUSACEAE: [bananas]}, matches={"Oryza sativa": rice}
+        )
+
+        import_species(
+            db,
+            families=["Musaceae"],
+            species_names=["Oryza sativa"],
+            max_species=1,
+            client=client,
+            vernacular_limit=0,
+        )
+
+        names = {sp.accepted_name for sp in db.scalars(select(Species)).all()}
+        assert "Oryza sativa" in names

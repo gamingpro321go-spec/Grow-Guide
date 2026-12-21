@@ -612,6 +612,14 @@ class SpeciesImportRequest(BaseModel):
     groups: list[str] | None = Field(
         default=None, description="Named family groups, e.g. ['cereals']"
     )
+    species: list[str] | None = Field(
+        default=None,
+        description=(
+            "Specific species by scientific name, e.g. ['Oryza sativa']. A "
+            "family slice takes an arbitrary first N species, which for a "
+            "14,000-species family will not contain the crops you care about."
+        ),
+    )
     max_species: int | None = Field(default=200, ge=1, le=20_000)
     per_family_limit: int | None = Field(default=None, ge=1, le=20_000)
     vernacular_limit: int = Field(default=20, ge=0, le=500)
@@ -619,7 +627,7 @@ class SpeciesImportRequest(BaseModel):
         default=False, description="One extra upstream request per species."
     )
 
-    @field_validator("families", "groups")
+    @field_validator("families", "groups", "species")
     @classmethod
     def _limit_selection(cls, v: list[str] | None) -> list[str] | None:
         if v is not None and len(v) > 100:

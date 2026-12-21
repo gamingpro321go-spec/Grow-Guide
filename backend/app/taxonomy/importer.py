@@ -139,6 +139,7 @@ def import_species(
     *,
     families: list[str] | None = None,
     groups: list[str] | None = None,
+    species_names: list[str] | None = None,
     max_species: int | None = None,
     per_family_limit: int | None = None,
     vernacular_limit: int = DEFAULT_VERNACULAR_LIMIT,
@@ -150,6 +151,11 @@ def import_species(
     """Import accepted species for the selected families.
 
     Args:
+        species_names: Import these specific species by scientific name, in
+            addition to any families or groups. Family selection takes an
+            arbitrary slice of a large family -- the first 150 of the 14,546
+            species in Poaceae contained neither rice nor wheat -- so the crops
+            that matter have to be nameable. One match request per name.
         max_species: Stop after this many species in total.
         per_family_limit: Stop after this many species per family.
         vernacular_limit: Fetch vernacular names for the first N species of
@@ -158,7 +164,15 @@ def import_species(
             species.
         progress: Optional ``callable(family, done, total)`` for a CLI meter.
     """
-    selected = resolve_families(families=families, groups=groups)
+    requested_names = [n.strip() for n in (species_names or []) if n and n.strip()]
+    if requested_names and not families and not groups:
+        # resolve_families() treats "nothing selected" as "every verified
+        # family", which is the right default for a bare import. It is the
+        # wrong one here: asking for Oryza sativa by name must not also drag in
+        # a slice of all 41 families.
+        selected: dict[str, int] = {}
+    else:
+        selected = resolve_families(families=families, groups=groups)
     counters = ImportCounters()
 
     owned = client is None
@@ -183,6 +197,7 @@ def import_species(
         query={
             "families": sorted(selected),
             "groups": sorted(groups or []),
+            "species_names": sorted(requested_names),
             "rank": "SPECIES",
             "status": "ACCEPTED",
             "max_species": max_species,
@@ -204,6 +219,20 @@ def import_species(
     # to record, even if the body raises before deciding one.
     status = "failed"
     try:
+        if requested_names:
+            # Before the families: a max_species ceiling must not starve the
+            # specifically requested crops out behind a bulk family slice.
+            _import_named_species(
+                db,
+                client=client,
+                names=requested_names,
+                dataset=dataset,
+                counters=counters,
+                vernacular_limit=vernacular_limit,
+                include_synonyms=include_synonyms,
+            )
+            db.flush()
+
         for family, key in selected.items():
             if max_species is not None and counters.total_species >= max_species:
                 counters.notes.append(
@@ -280,6 +309,108 @@ def import_species(
     return ImportResult(
         import_id=record.id, counters=counters, status=status, families=per_family
     )
+
+
+def _import_named_species(
+    db: Session,
+    *,
+    client: GbifClient,
+    names: list[str],
+    dataset: dict,
+    counters: ImportCounters,
+    vernacular_limit: int,
+    include_synonyms: bool,
+) -> None:
+    """Import specific species by scientific name.
+
+    Family selection cannot reach a named crop. ``per_family_limit`` keeps the
+    first N species a family returns, and that order has nothing to do with
+    agricultural importance: a 150-species slice of Poaceae arrived with
+    neither rice, wheat, maize, sorghum nor sugarcane in it. A catalogue for
+    Indian farming that lacks rice is not a catalogue, so the crops that matter
+    are named rather than hoped for.
+
+    Resolution goes through GBIF's own matcher rather than a guessed key, but
+    the match is not taken on trust. ``/species/match`` fuzzy-matches by
+    default, and this module exists to refuse importing the wrong taxon under a
+    trusted name -- the same reason an unverified family key is refused. A
+    match is written only when it is an accepted species, in one of the
+    verified agricultural families, whose canonical name is the name that was
+    asked for. Everything else is recorded as skipped, with the reason.
+    """
+    for raw in names:
+        requested = raw.strip()
+        if not requested:
+            continue
+        try:
+            taxon = client.match_name(requested)
+        except GbifError as exc:
+            counters.errors.append(f"{requested}: {exc}")
+            continue
+
+        counters.records_seen += 1
+
+        if taxon is None or not taxon.key:
+            counters.species_skipped += 1
+            counters.notes.append(f"{requested}: no match in the GBIF backbone")
+            continue
+
+        # A fuzzy match is a different organism with a similar name. Writing it
+        # under the requested name is the exact error this guard prevents, so
+        # compare what came back against what was asked for.
+        if taxon.normalised_name != normalise_scientific_name(requested):
+            counters.species_skipped += 1
+            counters.notes.append(
+                f"{requested}: refused, GBIF matched {taxon.scientific_name!r} "
+                "instead -- name it exactly, or import its family"
+            )
+            continue
+
+        if (taxon.rank or "").upper() != "SPECIES":
+            counters.species_skipped += 1
+            counters.notes.append(
+                f"{requested}: refused, resolved to rank {taxon.rank!r} rather "
+                "than a species"
+            )
+            continue
+
+        if not taxon.is_accepted:
+            counters.species_skipped += 1
+            counters.notes.append(
+                f"{requested}: refused, status {taxon.taxonomic_status!r} rather "
+                "than an accepted name; synonyms belong against their accepted "
+                "species, not as catalogue entries"
+            )
+            continue
+
+        family = taxon.family
+        if not family or family not in AGRICULTURAL_TAXA:
+            counters.species_skipped += 1
+            counters.notes.append(
+                f"{requested}: refused, family {family!r} is outside the "
+                "verified agricultural families"
+            )
+            continue
+
+        species, created = _upsert_species(db, taxon, dataset, family)
+        if created:
+            counters.species_created += 1
+            # Vernacular names reference species_id, so the row must exist.
+            db.flush()
+        else:
+            counters.species_updated += 1
+
+        if vernacular_limit:
+            counters.names_created += _import_vernacular_names(
+                db, client=client, species=species, taxon=taxon, counters=counters
+            )
+        if include_synonyms:
+            counters.synonyms_created += _import_synonyms(
+                db, client=client, species=species, taxon=taxon, counters=counters
+            )
+        db.commit()
+
+    counters.notes.append(f"named species: {len(names)} requested")
 
 
 def _import_family(
