@@ -126,9 +126,16 @@ jobs:
         run: |
           set +e
           PATTERN='sb_secret_|service_role|eyJ[A-Za-z0-9_-]{30,}|sk-ant-api|AIza[0-9A-Za-z_-]{30}'
+          # .github is excluded because this very step contains the pattern
+          # it searches for: 'service_role' and friends appear in PATTERN
+          # above, so the scan matched its own definition and failed every
+          # run. It had never been noticed because CI only ran on main, where
+          # this step did not yet exist.
           HITS=$(grep -rIEl "$PATTERN" \
             --exclude-dir=.git \
+            --exclude-dir=.github \
             --exclude-dir=node_modules \
+            --exclude-dir=.venv \
             --exclude=.env.example \
             --exclude='*.md' \
             --exclude-dir=tests \

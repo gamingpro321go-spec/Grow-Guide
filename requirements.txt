@@ -27,7 +27,11 @@ beautifulsoup4==4.12.3
 # Pulled in by beautifulsoup4. Fixed versions need Python >= 3.11.5; the
 # deployed image and CI are 3.12, so they get the fix. A local 3.11.4
 # interpreter keeps the older release rather than failing to install.
-soupsieve>=4.0.0; python_version >= "3.11.5"
+# Bounded deliberately. ">=4.0.0" was an unbounded major range, which is
+# not a security fix so much as a promise to be surprised later: 3.0.2 is
+# the first release carrying the advisory fixes, and staying inside the 3.x
+# line keeps beautifulsoup4 4.12's selector behaviour intact.
+soupsieve>=3.0.2,<4; python_version >= "3.11.5"
 lxml==6.1.0
 tenacity==9.0.0
 
