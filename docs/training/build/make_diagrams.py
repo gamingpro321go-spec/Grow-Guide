@@ -105,7 +105,7 @@ def architecture():
     rows = [
         ("Source licence verification", "PASS", OK, "145 CC-BY items confirmed per document"),
         ("Authorised collection", "PASS", OK, "99 PDFs fetched via the repository's sanctioned API"),
-        ("Extraction with provenance", "PASS", OK, "1,700+ sections with page numbers"),
+        ("Extraction with provenance", "PASS", OK, "88 docs, 35,000+ sections with page numbers"),
         ("Claim extraction", "PARTIAL", WAIT, "sections exist, structured claims zero"),
         ("Review and approval", "BLOCKED", STOP, "nothing to review yet"),
         ("Packaging and publishing", "PASS (empty)", WAIT, "endpoint works, zero packages published"),

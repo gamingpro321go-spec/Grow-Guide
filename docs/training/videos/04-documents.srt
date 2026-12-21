@@ -20,7 +20,7 @@ PDFs are read with pypdf. A PDF with no extractable text layer is flagged as
 scanned and routed to OCR rather than silently producing an empty document.
 
 5
-00:00:49,219 --> 00:01:07,166
-Extracted documents are categorised by subject. In this build the categories
-produced included crop cultivation, soil and nutrients, irrigation, crop
-protection, seeds and varieties, plant diseases and livestock.
+00:00:49,219 --> 00:01:15,094
+Extracted documents are categorised by subject. Across the 88 documents
+extracted in this build, the largest categories were crop cultivation with
+seventy five documents, soil science with forty five, soil nutrients with

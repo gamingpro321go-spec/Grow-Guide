@@ -60,6 +60,46 @@ Working correctly. The knowledge is not there. Collect more rather than
 loosening the setting. A weak or off-topic citation is likewise visible and
 fixable; a fabricated figure would be neither.
 
+## A citation shows a raw URL instead of a title
+
+Seen in production. Asking "when should I sow rice" returned citations reading:
+
+```
+[1] https://cgspace.cgiar.org/server/api/core/bitstreams/b2491138-.../content
+```
+
+while another answer returned the useful form:
+
+```
+[1] Biochemical and molecular insights into anthracnose resistance in chilli
+```
+
+**Cause.** The citation label is built in `backend/app/ai/retrieval.py`:
+
+```python
+parts = [self.document_title or self.url or "Untitled document"]
+```
+
+When a PDF carries no embedded title metadata, `document.title` is null and the
+label falls back to the URL. The documents in question were registered from
+bitstream download links, which have no filename to fall back on either.
+
+**Why it matters.** The stated value of the Foundry answer path is that *a
+grower can see which department published the figure they are about to act on*.
+A bitstream UUID tells a farmer nothing, so the attribution silently fails for
+exactly the documents whose metadata is weakest.
+
+**Not fixed here**, because this is a documentation project rather than a change
+to the application. Two candidate fixes, for whoever picks it up:
+
+- Fall back to `source_name` and `institution` before the URL. "CGSpace (CGIAR
+  research repository) · page 7" is poor but usable; a UUID is not.
+- Carry the title from the source catalogue at registration time. The titles
+  were known when the documents were selected; they were simply not stored.
+
+Until then, check the citation labels after a bulk ingest. If they are URLs,
+attribution is not doing its job.
+
 ## Approved content missing from a package
 
 Almost always a missing `redistribute` permission on its source.

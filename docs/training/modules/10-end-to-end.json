@@ -48,11 +48,12 @@
   },
   {
    "heading": "5. Ingest and extract",
-   "narration": "Documents were fetched and parsed with pypdf. Extraction produced sections carrying page numbers, and documents were automatically classified into categories including crop cultivation, irrigation, crop protection and seeds and varieties.",
+   "narration": "Documents were fetched and parsed with pypdf. Eighty eight documents extracted into more than thirty five thousand sections, each carrying its page number, and were automatically classified into categories including crop cultivation, soil science, irrigation, crop protection and seeds and varieties. Sixteen documents failed with HTTP 502, which is the free tier backend struggling under sustained load rather than a content problem.",
    "screenshot": "documents.png",
    "bullets": [
-    "Over 1,700 sections with page-level provenance",
-    "Automatic subject classification",
+    "88 documents extracted, 35,000+ sections",
+    "Page-level provenance on every section",
+    "16 failed on 502 under load, retried",
     "Status: PASS"
    ]
   },
@@ -90,15 +91,15 @@
   },
   {
    "heading": "11. The farmer-facing endpoint",
-   "narration": "The app's endpoints are live and unauthenticated. Asked when to sow rice in Tamil Nadu, the server answered in extractive mode, said plainly that no language model was reachable, quoted the nearest passage it held, and cited the document, repository and page number. It did not invent a date.",
+   "narration": "The app's endpoints are live and unauthenticated. Asked about chilli anthracnose, the server returned six citations and found the correct paper. Asked when to sow rice, it answered in extractive mode, said plainly that no language model was reachable, and quoted the passages it held. It did not invent a date.",
    "screenshot": "ai-intelligence.png",
    "bullets": [
-    "mobile/ask returned 200 with real citations from the ingested PDFs",
+    "mobile/ask returns real citations from the ingested PDFs",
     "generated: false, mode: extractive",
-    "Retrieved passage was about chilli, not rice sowing",
-    "Status: PASS, with narrow coverage"
+    "Retrieval improved markedly as the corpus grew",
+    "Status: PASS, coverage still English-only"
    ],
-   "callout": "A weak match is visible and fixable. A fabricated sowing date would be neither."
+   "callout": "Where a PDF carries no title metadata the citation falls back to a raw URL. See the troubleshooting guide."
   },
   {
    "heading": "12. The app itself",

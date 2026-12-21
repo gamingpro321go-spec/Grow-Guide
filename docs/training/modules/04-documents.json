@@ -36,16 +36,16 @@
     "Scanned PDFs: flagged is_scanned and needs_ocr",
     "Sections carry page numbers, which citations later use"
    ],
-   "callout": "In this build, extracted documents produced over 1,700 sections with page-level provenance."
+   "callout": "In this build, 88 documents were extracted into more than 35,000 sections, every one carrying its page number."
   },
   {
    "heading": "Automatic classification",
-   "narration": "Extracted documents are categorised by subject. In this build the categories produced included crop cultivation, soil and nutrients, irrigation, crop protection, seeds and varieties, plant diseases and livestock.",
+   "narration": "Extracted documents are categorised by subject. Across the 88 documents extracted in this build, the largest categories were crop cultivation with seventy five documents, soil science with forty five, soil nutrients with forty two, seeds and varieties with forty one, crop protection with thirty seven and irrigation with thirty six.",
    "screenshot": "documents.png",
    "bullets": [
     "Categories are assigned from content, not from the filename",
-    "Language is detected and recorded",
-    "A document can hold several categories at once"
+    "A document can hold several categories at once",
+    "Language is detected and recorded: all 88 were English"
    ]
   }
  ]

@@ -31,18 +31,18 @@ with a matching `.srt` caption file.
 | 01 What GrowGuide Foundry Is | 1:16 | 4 |
 | 02 Data Sources and Permissions | 1:45 | 5 |
 | 03 Collecting Material | 1:31 | 5 |
-| 04 Documents, Extraction and OCR | 1:10 | 5 |
+| 04 Documents, Extraction and OCR | 1:18 | 5 |
 | 05 The Knowledge Layer | 1:23 | 5 |
 | 06 AI Intelligence and Configuration | 1:12 | 4 |
 | 07 Verification | 1:19 | 5 |
 | 08 Packaging and Publishing | 0:58 | 4 |
 | 09 Administration | 1:02 | 4 |
-| 10 From Agricultural Research to an Indian Farmer's Smartphone | 3:34 | 11 |
+| 10 From Agricultural Research to an Indian Farmer's Smartphone | 3:49 | 11 |
 | 11 What the Farmer Actually Sees | 2:28 | 7 |
 
 ## 3. Total duration
 
-**1,058 seconds — 17.6 minutes**, 19.4 MB total.
+**1082 seconds — 18.0 minutes**, 19.9 MB total.
 
 ## 4. Screenshots
 
@@ -80,7 +80,7 @@ Stated in the videos rather than skipped:
 
 | Feature | State | Evidence |
 |---|---|---|
-| Claim extraction | **not run** on the newly extracted documents | `knowledge_claims: 0` |
+| Claim extraction | **not run**, despite 35,377 sections being available | `knowledge_claims: 0` |
 | Review queue | **empty** — nothing to review | `review_queue_pending: 0` |
 | Knowledge packages | **none built** | `packages: 0` |
 | Publishing | mechanism works, nothing published | `published_package_versions: 0` |
@@ -97,10 +97,14 @@ Stated in the videos rather than skipped:
    image download. **Human action:** define an AVD in Android Studio, run
    `npm install` then `npx expo run:android` in `android/`, and record the Ask
    screen answering a question.
-2. **Re-record modules 05, 07, 08 and 10 once claims exist.** They currently
-   state zero counts truthfully; those lines will be stale once claim
-   extraction runs.
-3. **Optional: a human voice.** Narration uses the Windows speech engine. The
+2. **Run claim extraction.** 88 documents and 35,377 sections are sitting
+   ready; the claim layer is the single thing standing between this corpus and
+   a reviewable, publishable knowledge base.
+3. **Re-record modules 05, 07 and 08 once claims exist.** They state zero counts
+   truthfully; those lines go stale the moment claim extraction runs.
+4. **Fix the citation fallback** (`backend/app/ai/retrieval.py`) so a missing
+   PDF title does not degrade a farmer's citation to a bitstream UUID.
+5. **Optional: a human voice.** Narration uses the Windows speech engine. The
    transcripts in `transcripts/` are ready to read if you prefer a human track;
    the `.srt` files already match the script word for word.
 
@@ -113,7 +117,7 @@ docs/training/
   verification-guide.md  publishing-guide.md
   administrator-manual.md  COURSE_COMPLETION_REPORT.md
   troubleshooting/README.md
-  videos/          01..11 .mp4 + .srt   (11 videos, 17.6 min)
+  videos/          01..11 .mp4 + .srt   (11 videos, 18.0 min)
   screenshots/     30 .png + _capture-report.json
   workflow-diagrams/ architecture.png, knowledge-lifecycle.png
   transcripts/     11 .md
@@ -140,14 +144,14 @@ Required stage-by-stage statement, with the evidence each rests on.
 |---|---|---|---|
 | 1 | **Source collection** | **PASS** | 13 sources registered with permission records; 145 CGSpace items licence-verified individually (144 CC-BY-4.0, 1 CC-BY-3.0); 654 items excluded for no licence, all-rights-reserved, non-commercial or share-alike |
 | 2 | **Document upload and ingestion** | **PASS** | 244 documents registered; 99 CC-BY PDFs submitted and fetched through the repository's sanctioned API; audit log records `document.fetched` with byte counts and `storage.object_stored` into the `source-documents` bucket |
-| 3 | **Knowledge extraction** | **PASS** | 18 documents extracted, **8,894 sections** with page numbers; auto-classified into 18 categories including crop cultivation, irrigation, crop protection, seeds and varieties, soil science, livestock; one audited extraction recorded 49,159 characters, 153 sections, quality 0.88 |
+| 3 | **Knowledge extraction** | **PASS** | **88 documents extracted, 35,377 sections** with page numbers; auto-classified into 20 categories (crop cultivation 75, soil science 45, soil nutrients 42, seeds and varieties 41, crop protection 37, irrigation 36, livestock 28); one audited extraction recorded 49,159 characters, 153 sections, quality 0.88. 16 documents failed on HTTP 502 under sustained load, not on content or permission |
 | 4 | **Evidence and verification** | **PARTIAL** | Sections carry document, page and source provenance, and citations resolve. Structured claims: **0**. The evidence layer exists; the claim layer has not been populated |
 | 5 | **Human approval** | **BLOCKED** | Review queue empty because there are no claims. Role split verified: `subject_matter_reviewer` holds high-risk approval and `admin` deliberately does not |
 | 6 | **Knowledge packaging** | **PASS (empty)** | `/api/v1/packages` returns 200 with `count: 0` and an honest note that this is correct until a source records redistribution permission and content is approved |
 | 7 | **Publishing** | **PASS (empty)** | Publishing endpoints reachable; `published_package_versions: 0` |
 | 8 | **Backend delivery** | **PASS** | `/mobile/version`, `/mobile/sources`, `/mobile/languages` all 200 without authentication; 15 languages reported, Tamil present |
-| 9 | **Android app consumption** | **PARTIAL** | The app's three endpoints verified live. `/mobile/ask` returned a real answer citing an ingested CGSpace PDF with source URL and page number, `mode: extractive`, `generated: false`. **Not verified on a device:** no device, no emulator image, dependencies not installed |
-| 10 | **Farmer-facing workflow** | **PARTIAL** | The chain from a CC-BY research PDF to a cited answer on the farmer endpoint is proven end to end. What is not proven is the on-screen experience, and coverage is narrow — a rice-sowing question retrieved a chilli passage, because little India-specific agronomy has been extracted yet |
+| 9 | **Android app consumption** | **PARTIAL** | The app's three endpoints verified live. `/mobile/ask` returns real citations from the ingested PDFs; a chilli anthracnose question returned 6 citations and found the correct paper. `mode: extractive`, `generated: false`. **Not verified on a device:** no device, no emulator image, dependencies not installed |
+| 10 | **Farmer-facing workflow** | **PARTIAL** | The chain from a CC-BY research PDF to a cited answer on the farmer endpoint is proven end to end. Not proven: the on-screen experience. Two known weaknesses — the corpus is English only, and where a PDF has no title metadata the citation label falls back to a raw bitstream URL, which defeats attribution for exactly the documents whose metadata is weakest |
 
 ## What this course can honestly claim
 
