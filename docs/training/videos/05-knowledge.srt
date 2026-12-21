@@ -1,0 +1,27 @@
+1
+00:00:00,000 --> 00:00:08,163
+This stage turns documents into structured knowledge, and it is where
+provenance either survives or is lost.
+
+2
+00:00:08,163 --> 00:00:22,415
+Claims pulled out of documents, each still joined to the passage it came from.
+A claim with no evidence cannot be published, which is why extraction records
+provenance rather than just text.
+
+3
+00:00:22,415 --> 00:00:46,480
+The authoritative list of organisms, imported from the GBIF Backbone Taxonomy
+under a public domain dedication. This build holds 2,236 species across 44
+families, covering all 52 target crops, with 2,209 vernacular names in 15
+
+4
+00:00:46,480 --> 00:00:58,588
+How things connect: which pest attacks which crop, which treatment addresses
+which disease. Use it to find gaps and contradictions rather than to browse.
+
+5
+00:00:58,588 --> 00:01:15,640
+Crop Database, Soil and Nutrients, Diseases and Pests, Livestock, Fisheries,
+Forestry and Medicinal Plants are views onto the same knowledge, so a reviewer
+can work inside their own domain instead of wading through everything.

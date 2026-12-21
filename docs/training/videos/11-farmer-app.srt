@@ -1,0 +1,41 @@
+1
+00:00:00,000 --> 00:00:15,681
+This track is for product and support staff who need to understand the
+farmer's experience. Everything here comes from the application's source and
+from live responses, because the app could not be run on a device during this
+
+2
+00:00:15,681 --> 00:00:36,288
+The app has a paid path and a free path. The paid path answers through a model
+provider using the grower's own API key. The free path queries Foundry
+directly, needs no key at all, and answers only from material the server has
+
+3
+00:00:36,288 --> 00:00:58,003
+The app calls mobile slash ask for questions, mobile slash sources for
+attributions, and mobile slash version to check compatibility. All three are
+unauthenticated by design and serve only redistributable, human-verified
+
+4
+00:00:58,003 --> 00:01:13,595
+When the server answers in extractive mode, the app tells the farmer so, with
+the words: quoted directly from the sources below, not rewritten. Citations
+are then listed and numbered beneath the answer.
+
+5
+00:01:13,595 --> 00:01:35,302
+A knowledge package is a single SQLite file built by Foundry. The app asks the
+server which packages exist, downloads one, verifies its SHA-256 checksum,
+checks the schema, and then searches it with no network at all. Only a public
+
+6
+00:01:35,302 --> 00:01:57,168
+The server reports fifteen languages with vernacular names, including Tamil,
+Hindi and Telugu. Tamil holds forty one names. But there is no translation
+pipeline anywhere in this platform, so Tamil agricultural guidance can only
+
+7
+00:01:57,168 --> 00:02:16,155
+Online answers are live, so a newly published claim is available immediately
+on the next question. Offline packages are versioned files, so a farmer gets
+new content by installing a newer package. Neither requires a new version of

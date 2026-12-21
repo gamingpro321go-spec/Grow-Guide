@@ -1,0 +1,212 @@
+[
+ {
+  "name": "overview",
+  "path": "/",
+  "chars": 7322,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "data-sources",
+  "path": "/sources",
+  "chars": 3194,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "website-collector",
+  "path": "/collector",
+  "chars": 1689,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "ingestion-jobs",
+  "path": "/jobs",
+  "chars": 1042,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "job-queue",
+  "path": "/job-queue",
+  "chars": 1928,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "documents",
+  "path": "/documents",
+  "chars": 1476,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "extracted-knowledge",
+  "path": "/knowledge",
+  "chars": 1514,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "knowledge-graph",
+  "path": "/knowledge-graph",
+  "chars": 2108,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "species-catalogue",
+  "path": "/species",
+  "chars": 6207,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "crop-database",
+  "path": "/crops",
+  "chars": 1408,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "soil-and-nutrients",
+  "path": "/soil-nutrients",
+  "chars": 1580,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "diseases-and-pests",
+  "path": "/diseases-pests",
+  "chars": 1681,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "livestock",
+  "path": "/livestock",
+  "chars": 1573,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "fisheries",
+  "path": "/fisheries",
+  "chars": 1296,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "forestry",
+  "path": "/forestry",
+  "chars": 1276,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "medicinal-plants",
+  "path": "/medicinal-plants",
+  "chars": 1743,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "research",
+  "path": "/research",
+  "chars": 1776,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "ai-intelligence",
+  "path": "/ai",
+  "chars": 2082,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "image-library",
+  "path": "/images",
+  "chars": 1572,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "duplicate-detection",
+  "path": "/duplicates",
+  "chars": 1320,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "conflicts",
+  "path": "/conflicts",
+  "chars": 1373,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "review-queue",
+  "path": "/review-queue",
+  "chars": 1283,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "field-submissions",
+  "path": "/submissions",
+  "chars": 1160,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "language-management",
+  "path": "/languages",
+  "chars": 3288,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "knowledge-packages",
+  "path": "/packages",
+  "chars": 2141,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "publishing",
+  "path": "/publishing",
+  "chars": 1589,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "ai-configuration",
+  "path": "/ai-configuration",
+  "chars": 2243,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "users-and-roles",
+  "path": "/users",
+  "chars": 1687,
+  "signedOut": false,
+  "redactions": 3
+ },
+ {
+  "name": "system-settings",
+  "path": "/settings",
+  "chars": 3583,
+  "signedOut": false,
+  "redactions": 6
+ },
+ {
+  "name": "audit-logs",
+  "path": "/audit-logs",
+  "chars": 11651,
+  "signedOut": false,
+  "redactions": 54
+ }
+]

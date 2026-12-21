@@ -1,0 +1,40 @@
+{
+ "id": "08-distribution",
+ "title": "Packaging and Publishing",
+ "subtitle": "The only route to a farmer's phone",
+ "track": "Foundry Operations",
+ "intro": "Approved knowledge is gathered into versioned packages and released. This is the last gate.",
+ "segments": [
+  {
+   "heading": "Knowledge Packages",
+   "narration": "A package is a bundle of approved knowledge prepared for the app, by crop, region or topic. Packages are versioned, so you can see exactly what went out and when.",
+   "screenshot": "knowledge-packages.png",
+   "bullets": [
+    "Only approved claims can be included",
+    "Missing content usually means it is still in review",
+    "Versions make a release traceable"
+   ]
+  },
+  {
+   "heading": "Five words that are not the same",
+   "narration": "Extracted means text was read from a document. Reviewed means a person looked at it. Approved means a person accepted it. Packaged means it was bundled. Published means it is live to farmers. Only the last one reaches a field.",
+   "screenshot": "publishing.png",
+   "bullets": [
+    "extracted, reviewed, approved, packaged, published",
+    "Each is a separate state with a separate actor",
+    "Publishing is reversible: withdrawal exists because mistakes happen"
+   ]
+  },
+  {
+   "heading": "Redistribution is a separate check",
+   "narration": "Before publishing, confirm every included source grants redistribution. Approved internally and cleared for republishing are two different things, and only one of them is about copyright.",
+   "screenshot": "publishing.png",
+   "bullets": [
+    "Check redistribute permission per source",
+    "Carry the required attribution text",
+    "Images need their own clearance"
+   ],
+   "callout": "At the time of recording, zero packages had been published. The farmer endpoint reported published_package_versions as zero."
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+1
+00:00:00,000 --> 00:00:08,198
+The AI layer answers questions from collected knowledge. What matters most is
+what it refuses to do.
+
+2
+00:00:08,198 --> 00:00:26,644
+Grounded means an answer written from retrieved passages with citations.
+Extractive means the source passages are quoted directly. No answer means the
+knowledge is not there. There is deliberately no fourth mode where a model
+
+3
+00:00:26,644 --> 00:00:46,886
+Asked when to sow rice in Tamil Nadu, the live system answered in extractive
+mode. It reported that no language model was reachable, quoted the closest
+passage it held, and cited the document, the repository and the page number.
+
+4
+00:00:46,886 --> 00:01:03,162
+This screen shows which providers are configured and how answers are
+assembled. Foundry runs with no paid provider: retrieval and extraction work
+locally, and cloud assistance is reported as unavailable rather than

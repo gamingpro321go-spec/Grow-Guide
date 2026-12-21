@@ -1,0 +1,64 @@
+1
+00:00:00,000 --> 00:00:10,887
+This is the whole journey, followed on one real document. Where a stage does
+not work yet, this video says so rather than skipping it.
+
+2
+00:00:10,887 --> 00:00:25,779
+The example is CGSpace, the CGIAR research repository. It was chosen because
+it publishes agricultural research about India and exposes a per-item licence
+field that can actually be checked.
+
+3
+00:00:25,779 --> 00:00:49,575
+Items were checked one at a time. One hundred and forty five were Creative
+Commons Attribution, which permits commercial reuse with attribution. Three
+hundred and forty had no licence, one hundred and thirty nine were all rights
+
+4
+00:00:49,575 --> 00:01:07,771
+CGSpace was registered with a redistribution permission whose basis is the
+Creative Commons Attribution licence, with the licence URL as evidence. Image
+permission was left off, because a CC BY paper routinely embeds third-party
+
+5
+00:01:07,771 --> 00:01:30,732
+The web interface refused the crawler with HTTP 429, and testing showed it
+refuses any self-identified crawler. The user agent was not disguised. The
+repository's own API, which robots permits, served the same honest crawler
+
+6
+00:01:30,732 --> 00:01:49,154
+Documents were fetched and parsed with pypdf. Extraction produced sections
+carrying page numbers, and documents were automatically classified into
+categories including crop cultivation, irrigation, crop protection and seeds
+
+7
+00:01:49,154 --> 00:02:05,165
+This is where the journey stops. Claim extraction had not been run against the
+newly extracted documents, so the claim count was zero. Sections and
+provenance exist; structured claims do not yet.
+
+8
+00:02:05,165 --> 00:02:20,342
+Review queue, approval and packaging are all implemented and reachable, but
+with no claims there is nothing to review, approve or package. These stages
+are untested with real content rather than broken.
+
+9
+00:02:20,342 --> 00:02:37,104
+The publishing endpoint works and answers honestly. The package catalogue
+returns an empty list with a note explaining that no package has been built
+and published yet, which it calls the correct state until a source records
+
+10
+00:02:37,104 --> 00:02:59,715
+The app's endpoints are live and unauthenticated. Asked when to sow rice in
+Tamil Nadu, the server answered in extractive mode, said plainly that no
+language model was reachable, quoted the nearest passage it held, and cited
+
+11
+00:02:59,715 --> 00:03:21,735
+The Android application could not be run during this build. There is no
+connected device and no emulator image, and the project's dependencies are not
+installed. Rather than simulate a farmer experience, this course documents the

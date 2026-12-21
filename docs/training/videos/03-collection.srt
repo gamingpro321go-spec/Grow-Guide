@@ -1,0 +1,28 @@
+1
+00:00:00,000 --> 00:00:07,808
+Once a source is registered and permitted, these three screens bring material
+in and show you what happened.
+
+2
+00:00:07,808 --> 00:00:22,070
+The collector discovers what pages exist on a permitted site. Discovery reads
+what a site publishes about itself. It does not harvest content, and it
+respects robots rules.
+
+3
+00:00:22,070 --> 00:00:37,487
+You do not have to crawl. If you already know the documents you want, submit
+their addresses. The system reports how many were accepted, already known, out
+of scope, or invalid.
+
+4
+00:00:37,487 --> 00:00:51,225
+Jobs show each collection run and what it found. The queue shows work waiting
+or running. When something seems stuck, open the job and read the reason
+rather than retrying blindly.
+
+5
+00:00:51,225 --> 00:01:26,108
+During this build, CGSpace returned 429 to the collector. Testing showed it
+was not rate limiting. The repository refuses any self-identified crawler,
+while the same address was served normally under a non-bot name. The user

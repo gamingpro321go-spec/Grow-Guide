@@ -1,0 +1,41 @@
+{
+ "id": "09-administration",
+ "title": "Administration",
+ "subtitle": "Users, settings and the audit trail",
+ "track": "Foundry Operations",
+ "intro": "The controls, and the record of who did what.",
+ "segments": [
+  {
+   "heading": "Users and Roles",
+   "narration": "Seven roles, each holding only what its job needs. A collector cannot grant permissions. A permission officer cannot approve content. Create a named account for every person: the audit trail is worthless if every action is attributed to one shared login.",
+   "screenshot": "users-and-roles.png",
+   "bullets": [
+    "admin, data_collector, permission_officer",
+    "reviewer, subject_matter_reviewer",
+    "publisher, viewer"
+   ],
+   "callout": "Use the admin account to set people up, then work under your own named account."
+  },
+  {
+   "heading": "System Settings",
+   "narration": "Runtime configuration read from the server environment. Secret values are never sent to this dashboard; a credential is reported only as configured or not. Infrastructure health is checked live on every request.",
+   "screenshot": "system-settings.png",
+   "bullets": [
+    "Database dialect, version and round trip time",
+    "Object storage buckets and their size limits",
+    "Environment variables shown as set or missing, never their values"
+   ],
+   "callout": "In this screenshot the project identifiers are redacted. The dashboard itself shows them to an administrator."
+  },
+  {
+   "heading": "Audit Logs",
+   "narration": "Who did what, and when. Read this after any surprise: it is usually the fastest answer. Permission refusals are audited too, so a refusal can be proved after the fact.",
+   "screenshot": "audit-logs.png",
+   "bullets": [
+    "Actor, action, entity and timestamp",
+    "Refused operations are recorded, not just successful ones",
+    "Imports record licence and counts for provenance"
+   ]
+  }
+ ]
+}

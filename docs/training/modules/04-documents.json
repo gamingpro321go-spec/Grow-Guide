@@ -1,0 +1,52 @@
+{
+ "id": "04-documents",
+ "title": "Documents, Extraction and OCR",
+ "subtitle": "Turning files into readable text",
+ "track": "Foundry Operations",
+ "intro": "Documents is where collected material becomes text the rest of the system can work on.",
+ "segments": [
+  {
+   "heading": "Registration before retrieval",
+   "narration": "Registering a document records that a URL exists. Nothing is downloaded at this point. On a source without extraction permission every row is created as permission blocked, which is the honest picture: we know what is there and we may not read it.",
+   "screenshot": "documents.png",
+   "bullets": [
+    "discovered: known, not yet fetched",
+    "permission_blocked: known, not permitted",
+    "queued, extracting, extracted",
+    "extraction_failed with the real reason"
+   ]
+  },
+  {
+   "heading": "The permission gate runs first",
+   "narration": "When you ingest a document, the permission check happens before the payload is parsed. A refused document never has its bytes examined at all.",
+   "screenshot": "documents.png",
+   "bullets": [
+    "Gate first, then parse",
+    "The permission status at extraction time is stored on the record",
+    "Provenance survives even if the source's status changes later"
+   ],
+   "callout": "This ordering is deliberate. It means a refusal is provable after the fact."
+  },
+  {
+   "heading": "PDF extraction and OCR",
+   "narration": "PDFs are read with pypdf. A PDF with no extractable text layer is flagged as scanned and routed to OCR rather than silently producing an empty document.",
+   "screenshot": "documents.png",
+   "bullets": [
+    "Text PDFs: parsed directly into sections",
+    "Scanned PDFs: flagged is_scanned and needs_ocr",
+    "Sections carry page numbers, which citations later use"
+   ],
+   "callout": "In this build, extracted documents produced over 1,700 sections with page-level provenance."
+  },
+  {
+   "heading": "Automatic classification",
+   "narration": "Extracted documents are categorised by subject. In this build the categories produced included crop cultivation, soil and nutrients, irrigation, crop protection, seeds and varieties, plant diseases and livestock.",
+   "screenshot": "documents.png",
+   "bullets": [
+    "Categories are assigned from content, not from the filename",
+    "Language is detected and recorded",
+    "A document can hold several categories at once"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,26 @@
+1
+00:00:00,000 --> 00:00:06,613
+Documents is where collected material becomes text the rest of the system can
+work on.
+
+2
+00:00:06,613 --> 00:00:24,880
+Registering a document records that a URL exists. Nothing is downloaded at
+this point. On a source without extraction permission every row is created as
+permission blocked, which is the honest picture: we know what is there and we
+
+3
+00:00:24,880 --> 00:00:35,972
+When you ingest a document, the permission check happens before the payload is
+parsed. A refused document never has its bytes examined at all.
+
+4
+00:00:35,972 --> 00:00:49,219
+PDFs are read with pypdf. A PDF with no extractable text layer is flagged as
+scanned and routed to OCR rather than silently producing an empty document.
+
+5
+00:00:49,219 --> 00:01:07,166
+Extracted documents are categorised by subject. In this build the categories
+produced included crop cultivation, soil and nutrients, irrigation, crop
+protection, seeds and varieties, plant diseases and livestock.

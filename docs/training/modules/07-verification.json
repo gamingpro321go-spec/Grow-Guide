@@ -1,0 +1,52 @@
+{
+ "id": "07-verification",
+ "title": "Verification",
+ "subtitle": "The stage that protects farmers",
+ "track": "Foundry Operations",
+ "intro": "Everything downstream inherits whatever passes through here, which is why this stage is deliberately slow.",
+ "segments": [
+  {
+   "heading": "Review Queue",
+   "narration": "Claims waiting for a human decision. Read the claim, open its source passage, and confirm the source actually supports it before approving anything.",
+   "screenshot": "review-queue.png",
+   "bullets": [
+    "Approve, reject with a reason, or request more evidence",
+    "The reason matters: it is what the next person reads",
+    "Decisions are written to the audit log"
+   ]
+  },
+  {
+   "heading": "High risk needs a different person",
+   "narration": "Anything about dosage, chemicals, animal health, or anything that could damage a crop or harm a person is high risk. An ordinary reviewer cannot approve it, and neither can the administrator. That is not an oversight.",
+   "screenshot": "users-and-roles.png",
+   "bullets": [
+    "Only a subject matter reviewer holds that capability",
+    "The admin role deliberately lacks it",
+    "No single account can push a dosage to farmers alone"
+   ],
+   "callout": "The split only protects anyone if a second qualified person actually occupies the other side of it."
+  },
+  {
+   "heading": "Conflicts and duplicates",
+   "narration": "Conflicts are where two sources disagree, for example on different dosages or sowing windows. Keep them separate and flag them. Duplicates are the same knowledge arriving twice; merge rather than delete, so both sources stay recorded.",
+   "screenshot": "conflicts.png",
+   "bullets": [
+    "Never average two conflicting recommendations",
+    "Never combine regional recommendations into one universal answer",
+    "Merging preserves both provenance trails"
+   ],
+   "callout": "One state's cultivation recommendation is not automatically valid across India."
+  },
+  {
+   "heading": "Language Management",
+   "narration": "This screen reports language coverage. It is a coverage report, not a translation engine. This platform has no translation pipeline, so Tamil content can only come from sources that already publish in Tamil.",
+   "screenshot": "language-management.png",
+   "bullets": [
+    "Counts of documents and claims per language",
+    "Tamil vernacular names exist from the species import",
+    "has_translation_pipeline is false"
+   ],
+   "callout": "Check Tamil output visually. Tamil vowel signs are fragile under naive text processing."
+  }
+ ]
+}

@@ -1,0 +1,22 @@
+1
+00:00:00,000 --> 00:00:11,647
+Welcome to GrowGuide Foundry. In the next few minutes you will learn what this
+system is for, why it refuses things, and how knowledge moves through it.
+
+2
+00:00:11,647 --> 00:00:30,071
+Foundry exists to make sure that nothing reaches a farmer unless a person
+approved it and it can be traced back to a source. Advice about a pesticide
+dose or a sowing date has consequences in a real field. So the system is built
+
+3
+00:00:30,071 --> 00:00:51,338
+The sidebar is the pipeline. Collection brings material in. Knowledge turns
+documents into structured facts. Verification is where people approve things.
+Distribution packages approved knowledge and publishes it. Administration
+
+4
+00:00:51,338 --> 00:01:07,655
+Overview reports what the system actually holds, queried live on every
+request. These are real counts, not estimates. On a fresh install they are
+near zero, and that is the correct starting point.

@@ -1,0 +1,21 @@
+1
+00:00:00,000 --> 00:00:04,458
+The controls, and the record of who did what.
+
+2
+00:00:04,458 --> 00:00:24,565
+Seven roles, each holding only what its job needs. A collector cannot grant
+permissions. A permission officer cannot approve content. Create a named
+account for every person: the audit trail is worthless if every action is
+
+3
+00:00:24,565 --> 00:00:40,977
+Runtime configuration read from the server environment. Secret values are
+never sent to this dashboard; a credential is reported only as configured or
+not. Infrastructure health is checked live on every request.
+
+4
+00:00:40,977 --> 00:00:55,844
+Who did what, and when. Read this after any surprise: it is usually the
+fastest answer. Permission refusals are audited too, so a refusal can be
+proved after the fact.

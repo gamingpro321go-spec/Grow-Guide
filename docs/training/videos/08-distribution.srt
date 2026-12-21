@@ -1,0 +1,22 @@
+1
+00:00:00,000 --> 00:00:07,473
+Approved knowledge is gathered into versioned packages and released. This is
+the last gate.
+
+2
+00:00:07,473 --> 00:00:20,281
+A package is a bundle of approved knowledge prepared for the app, by crop,
+region or topic. Packages are versioned, so you can see exactly what went out
+and when.
+
+3
+00:00:20,281 --> 00:00:39,852
+Extracted means text was read from a document. Reviewed means a person looked
+at it. Approved means a person accepted it. Packaged means it was bundled.
+Published means it is live to farmers. Only the last one reaches a field.
+
+4
+00:00:39,852 --> 00:00:53,999
+Before publishing, confirm every included source grants redistribution.
+Approved internally and cleared for republishing are two different things, and
+only one of them is about copyright.

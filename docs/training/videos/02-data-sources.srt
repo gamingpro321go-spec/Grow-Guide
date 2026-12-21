@@ -1,0 +1,28 @@
+1
+00:00:00,000 --> 00:00:10,687
+Data Sources is where you record where knowledge comes from and exactly what
+you may do with it. Get this wrong and everything downstream is unusable.
+
+2
+00:00:10,687 --> 00:00:25,072
+Registering a source is not saving a link. You are recording who owns the
+material and what they permit. Nothing can be collected from a source until
+that permission exists with a legal basis behind it.
+
+3
+00:00:25,072 --> 00:00:46,508
+Each source carries five separate rights: discover metadata, extract content,
+derivative use, redistribute, and download images. Holding one grants nothing
+about the others. A site may let you read and quote it while forbidding you to
+
+4
+00:00:46,508 --> 00:01:02,050
+Approved means a verified licence allows the intended use. Restricted means
+some uses are allowed and others are not. Pending means the terms are unclear.
+An unknown licence is never approval.
+
+5
+00:01:02,050 --> 00:01:33,884
+CGSpace is a CGIAR research repository with mixed licensing. Items were
+checked one by one through its API. Of the items surveyed, one hundred and
+forty five were Creative Commons Attribution, which permits commercial reuse.

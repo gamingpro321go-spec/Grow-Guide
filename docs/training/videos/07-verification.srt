@@ -1,0 +1,27 @@
+1
+00:00:00,000 --> 00:00:07,858
+Everything downstream inherits whatever passes through here, which is why this
+stage is deliberately slow.
+
+2
+00:00:07,858 --> 00:00:19,611
+Claims waiting for a human decision. Read the claim, open its source passage,
+and confirm the source actually supports it before approving anything.
+
+3
+00:00:19,611 --> 00:00:35,968
+Anything about dosage, chemicals, animal health, or anything that could damage
+a crop or harm a person is high risk. An ordinary reviewer cannot approve it,
+and neither can the administrator. That is not an oversight.
+
+4
+00:00:35,968 --> 00:00:54,350
+Conflicts are where two sources disagree, for example on different dosages or
+sowing windows. Keep them separate and flag them. Duplicates are the same
+knowledge arriving twice; merge rather than delete, so both sources stay
+
+5
+00:00:54,350 --> 00:01:11,531
+This screen reports language coverage. It is a coverage report, not a
+translation engine. This platform has no translation pipeline, so Tamil
+content can only come from sources that already publish in Tamil.

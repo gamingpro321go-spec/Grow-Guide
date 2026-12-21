@@ -1,0 +1,3 @@
+# Intermediate frames, WAV narration and ffmpeg concat lists. Regenerate with
+# build/make_video.py; there is no reason to version hundreds of PNGs and WAVs.
+videos/_work/
