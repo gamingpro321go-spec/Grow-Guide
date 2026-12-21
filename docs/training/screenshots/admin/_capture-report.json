@@ -1,0 +1,65 @@
+[
+ {
+  "name": "admin-01-documents",
+  "path": "/documents",
+  "chars": 1593,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "admin-02-document-detail",
+  "path": "/documents/d66f00ff-a3d0-4522-8180-7f09da1ca3fa",
+  "chars": 32701,
+  "signedOut": false,
+  "redactions": 4
+ },
+ {
+  "name": "admin-03-review-queue",
+  "path": "/review-queue",
+  "chars": 6140,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "admin-04-extracted-knowledge",
+  "path": "/knowledge",
+  "chars": 1374,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "admin-05-conflicts",
+  "path": "/conflicts",
+  "chars": 1373,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "admin-06-packages",
+  "path": "/packages",
+  "chars": 2141,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "admin-07-publishing",
+  "path": "/publishing",
+  "chars": 1589,
+  "signedOut": false,
+  "redactions": 1
+ },
+ {
+  "name": "admin-08-users-roles",
+  "path": "/users",
+  "chars": 1688,
+  "signedOut": false,
+  "redactions": 3
+ },
+ {
+  "name": "admin-09-audit-logs",
+  "path": "/audit-logs",
+  "chars": 11420,
+  "signedOut": false,
+  "redactions": 55
+ }
+]
