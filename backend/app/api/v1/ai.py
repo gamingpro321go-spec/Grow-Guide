@@ -18,6 +18,7 @@ from app.ai import providers as ai_providers
 from app.ai import retrieval as ai_retrieval
 from app.api.schemas import (
     AiAnswerResponse,
+    AiConfigurationResponse,
     AiExtractionRequest,
     AiExtractionResponse,
     AiProviderStatusResponse,
@@ -178,3 +179,65 @@ def extract_document(
     )
     db.commit()
     return AiExtractionResponse(**result.as_dict())
+
+
+@router.get("/configuration", response_model=AiConfigurationResponse)
+def get_configuration(
+    _: User = Depends(require_any_user),
+    refresh: bool = Query(default=False),
+) -> AiConfigurationResponse:
+    """The effective AI configuration, with no credential in it.
+
+    Reports booleans for configured keys, never the keys themselves. The field
+    worth reading carefully is ``inference_location``: a model reachable from a
+    developer's machine is not reachable from a hosted web service, and that
+    single fact decides whether production generates answers or quotes them.
+    """
+    probe = ai_providers.provider_status(use_cache=not refresh)
+
+    local = probe.endpoint is not None and (
+        "localhost" in probe.endpoint or "127.0.0.1" in probe.endpoint
+    )
+    if probe.available and local:
+        location = "This machine, via a locally hosted model."
+        production = (
+            "A hosted API server cannot reach localhost, so the deployed "
+            "service does NOT generate. It answers extractively: real stored "
+            "passages, quoted with citations."
+        )
+    elif probe.available:
+        location = f"A reachable host at {probe.endpoint}."
+        production = "Generation is available wherever that host is reachable."
+    else:
+        location = "Nowhere. No model answered."
+        production = (
+            "Answers come from stored passages with citations. Nothing is "
+            "generated, which is a supported state rather than a fault."
+        )
+
+    return AiConfigurationResponse(
+        provider=probe.name,
+        model=probe.model,
+        endpoint=probe.endpoint,
+        available=probe.available,
+        degraded=probe.degraded,
+        detail=probe.detail,
+        models_installed=list(probe.models_installed),
+        anthropic_key_configured=bool(settings.anthropic_api_key),
+        google_key_configured=bool(settings.google_api_key),
+        timeout_seconds=settings.ollama_timeout_seconds,
+        probe_cache_seconds=settings.ai_probe_cache_seconds,
+        inference_location=location,
+        production_behaviour=production,
+        notices=[
+            "No API key is required to run this platform, and none is "
+            "configured by default. With no key set the hosted providers "
+            "never attempt a request, so nothing can be billed.",
+            "A model's confidence is recorded but is never treated as "
+            "verification. Only a recorded human decision marks knowledge "
+            "verified.",
+            "An answer is never generated without retrieved source passages "
+            "behind it. If nothing relevant was collected, the platform says "
+            "so rather than filling the gap.",
+        ],
+    )

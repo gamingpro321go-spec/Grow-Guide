@@ -18,6 +18,7 @@ from app.api.v1 import graph as graph_router
 from app.api.v1 import images as images_router
 from app.api.v1 import ingestion as ingestion_router
 from app.api.v1 import jobs_admin as jobs_admin_router
+from app.api.v1 import languages as languages_router
 from app.api.v1 import mobile as mobile_router
 from app.api.v1 import overview as overview_router
 from app.api.v1 import packages as packages_router
@@ -198,6 +199,7 @@ app.include_router(images_router.router, prefix=prefix)
 app.include_router(research_router.router, prefix=prefix)
 app.include_router(users_router.router, prefix=prefix)
 app.include_router(quality_router.router, prefix=prefix)
+app.include_router(languages_router.router, prefix=prefix)
 app.include_router(jobs_admin_router.router, prefix=prefix)
 app.include_router(overview_router.router, prefix=prefix)
 app.include_router(packages_router.router, prefix=prefix)
