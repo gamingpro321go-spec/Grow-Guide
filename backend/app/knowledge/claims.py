@@ -50,6 +50,7 @@ from app.database.models import (
     KnowledgeClaim,
     KnowledgeRecord,
     KnowledgeSource,
+    ReviewQueueItem,
     ReviewState,
     RiskLevel,
     SourceDocument,
@@ -186,6 +187,49 @@ class ProposalResult:
             "high_risk": self.high_risk,
             "skipped": dict(self.skipped_reasons),
         }
+
+
+#: Review priority by risk. Smaller sorts first: a mis-stated pesticide dose
+#: must not sit behind four hundred yield observations.
+_PRIORITY = {RiskLevel.HIGH: 10, RiskLevel.MODERATE: 50, RiskLevel.LOW: 100}
+
+
+def enqueue_for_review(
+    db: Session,
+    *,
+    claim: KnowledgeClaim,
+    record: KnowledgeRecord,
+    risk: RiskLevel,
+) -> ReviewQueueItem | None:
+    """Put one claim in front of a reviewer, once.
+
+    Returns None when the claim is already queued, so a re-run cannot stack
+    duplicate work onto a human.
+    """
+    existing = db.scalar(
+        select(ReviewQueueItem.id).where(ReviewQueueItem.claim_id == claim.id)
+    )
+    if existing is not None:
+        return None
+
+    needs_expert = risk is RiskLevel.HIGH
+    item = ReviewQueueItem(
+        record_id=record.id,
+        claim_id=claim.id,
+        # PENDING even for high risk. The expert requirement is carried by the
+        # flag below; moving it to a different state would drop it out of the
+        # pending count and hide it instead of escalating it.
+        state=ReviewState.PENDING,
+        priority=_PRIORITY.get(risk, 100),
+        requires_subject_matter_expert=needs_expert,
+        reason=(
+            "Safety-critical statement: requires a subject-matter reviewer"
+            if needs_expert
+            else f"Candidate {claim.claim_type} awaiting verification"
+        )[:300],
+    )
+    db.add(item)
+    return item
 
 
 def _require_permission(db: Session, document: SourceDocument) -> KnowledgeSource:
@@ -422,6 +466,7 @@ def propose_claims(
             elif risk is RiskLevel.MODERATE and highest_risk is RiskLevel.LOW:
                 highest_risk = RiskLevel.MODERATE
 
+            enqueue_for_review(db, claim=claim, record=record, risk=risk)
             evidence_service.attach_evidence(
                 db,
                 claim=claim,
@@ -517,3 +562,31 @@ def claim_counts(db: Session) -> dict:
     }
     records = db.scalar(select(func.count()).select_from(KnowledgeRecord)) or 0
     return {"claims": total, "records": records, "by_risk": by_risk}
+
+
+def backfill_review_queue(db: Session, *, limit: int = 5000) -> dict:
+    """Queue claims that were proposed before the queue existed.
+
+    Idempotent by the same rule as everything else here: a claim already in the
+    queue is left alone.
+    """
+    queued = select(ReviewQueueItem.claim_id).where(ReviewQueueItem.claim_id.is_not(None))
+    rows = db.scalars(
+        select(KnowledgeClaim)
+        .where(KnowledgeClaim.id.not_in(queued))
+        .order_by(KnowledgeClaim.created_at)
+        .limit(limit)
+    ).all()
+
+    created = skipped = 0
+    for claim in rows:
+        record = db.get(KnowledgeRecord, claim.record_id)
+        if record is None:
+            skipped += 1
+            continue
+        if enqueue_for_review(db, claim=claim, record=record, risk=claim.risk_level):
+            created += 1
+        else:
+            skipped += 1
+    db.flush()
+    return {"examined": len(rows), "queued": created, "already_queued": skipped}

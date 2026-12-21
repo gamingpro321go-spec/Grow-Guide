@@ -26,6 +26,9 @@ from app.api.schemas import (
     EvidenceRead,
     EvidenceReviewRequest,
     EvidenceStatisticsResponse,
+    ReviewQueueBackfillResponse,
+    ReviewQueueItemRead,
+    ReviewQueueResponse,
 )
 from app.auth.dependencies import (
     client_fingerprint,
@@ -40,11 +43,14 @@ from app.database.models import (
     EvidenceRecord,
     EvidenceStance,
     KnowledgeClaim,
+    ReviewQueueItem,
+    ReviewState,
     SourceDocument,
     User,
     VerificationStatus,
 )
 from app.database.session import get_db
+from app.knowledge import claims as claim_service
 from app.knowledge.evidence import (
     EvidenceError,
     attach_evidence,
@@ -449,3 +455,122 @@ def delete_evidence(evidence_id: uuid.UUID, _: User = Depends(require_admin)) ->
             "record and its history are retained."
         ),
     )
+
+
+@router.get("/claims/review-queue", response_model=ReviewQueueResponse)
+def list_review_queue(
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    expert_only: bool = Query(
+        False, description="Only items a subject-matter reviewer must clear."
+    ),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_any_user),
+) -> ReviewQueueResponse:
+    """The review queue, most urgent first.
+
+    Ordered by priority then age, so safety-critical statements surface ahead
+    of routine observations instead of being buried by them.
+    """
+    conditions = [ReviewQueueItem.state == ReviewState.PENDING]
+    if expert_only:
+        conditions.append(ReviewQueueItem.requires_subject_matter_expert.is_(True))
+
+    total = db.scalar(
+        select(func.count()).select_from(ReviewQueueItem).where(*conditions)
+    ) or 0
+    pending = db.scalar(
+        select(func.count())
+        .select_from(ReviewQueueItem)
+        .where(ReviewQueueItem.state == ReviewState.PENDING)
+    ) or 0
+    expert = db.scalar(
+        select(func.count())
+        .select_from(ReviewQueueItem)
+        .where(
+            ReviewQueueItem.state == ReviewState.PENDING,
+            ReviewQueueItem.requires_subject_matter_expert.is_(True),
+        )
+    ) or 0
+
+    rows = db.scalars(
+        select(ReviewQueueItem)
+        .where(*conditions)
+        .order_by(ReviewQueueItem.priority, ReviewQueueItem.created_at)
+        .offset(offset)
+        .limit(limit)
+    ).all()
+
+    items: list[ReviewQueueItemRead] = []
+    for row in rows:
+        claim = db.get(KnowledgeClaim, row.claim_id) if row.claim_id else None
+        evidence = None
+        if claim is not None:
+            evidence = db.scalar(
+                select(EvidenceRecord)
+                .where(EvidenceRecord.claim_id == claim.id)
+                .limit(1)
+            )
+        items.append(
+            ReviewQueueItemRead(
+                id=str(row.id),
+                claim_id=str(row.claim_id) if row.claim_id else None,
+                record_id=str(row.record_id) if row.record_id else None,
+                state=row.state.value,
+                priority=row.priority,
+                requires_subject_matter_expert=row.requires_subject_matter_expert,
+                reason=row.reason,
+                claim_type=claim.claim_type if claim else None,
+                statement=claim.statement if claim else None,
+                crop_name=claim.crop_name if claim else None,
+                region=claim.region if claim else None,
+                risk_level=claim.risk_level.value if claim else None,
+                page_number=claim.page_number if claim else None,
+                citation=evidence.citation if evidence else None,
+                source_url=claim.source_url if claim else None,
+            )
+        )
+
+    return ReviewQueueResponse(
+        items=items,
+        total=total,
+        pending=pending,
+        requiring_expert=expert,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.post(
+    "/claims/review-queue/backfill", response_model=ReviewQueueBackfillResponse
+)
+def backfill_review_queue(
+    request: Request,
+    limit: int = Query(5000, ge=1, le=20000),
+    db: Session = Depends(get_db),
+    # Queueing work for reviewers is a review-stage action, not collection.
+    current_user: User = Depends(require_reviewer),
+) -> ReviewQueueBackfillResponse:
+    """Queue claims that were proposed before the review queue was wired.
+
+    Idempotent: a claim already in the queue is left alone, so this cannot
+    stack duplicate work onto a reviewer.
+    """
+    result = claim_service.backfill_review_queue(db, limit=limit)
+
+    ip, user_agent = client_fingerprint(request)
+    audit.record(
+        db,
+        action="review.queue_backfilled",
+        actor=audit.user_actor(current_user),
+        entity_type="review_queue",
+        summary=(
+            f"Queued {result['queued']} claim(s) for review; "
+            f"{result['already_queued']} were already queued"
+        ),
+        payload=result,
+        ip_address=ip,
+        user_agent=user_agent,
+    )
+    db.commit()
+    return ReviewQueueBackfillResponse(**result)

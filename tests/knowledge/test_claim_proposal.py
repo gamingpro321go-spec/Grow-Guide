@@ -20,6 +20,7 @@ from app.database.models import (
     EvidenceRecord,
     KnowledgeClaim,
     KnowledgeRecord,
+    ReviewQueueItem,
     ReviewState,
     RiskLevel,
     VerificationStatus,
@@ -341,3 +342,92 @@ class TestQualitative:
         ev = db.scalars(select(EvidenceRecord)).one()
         assert ev.page_number == 12
         assert ev.quoted_excerpt == self.SYMPTOM
+
+
+class TestReviewQueue:
+    """Claims have to reach a human.
+
+    ReviewQueueItem was never constructed anywhere, so the dashboard reported
+    an empty review queue while a thousand claims sat unverified. A queue
+    nothing writes to is not a workflow.
+    """
+
+    def test_a_proposed_claim_is_queued_for_review(
+        self, db: Session, permitted_document
+    ) -> None:
+        add_section(db, permitted_document, NITROGEN)
+
+        claim_service.propose_claims(db, document=permitted_document)
+
+        item = db.scalars(select(ReviewQueueItem)).one()
+        claim = db.scalars(select(KnowledgeClaim)).one()
+        assert item.claim_id == claim.id
+        assert item.state is ReviewState.PENDING
+
+    def test_safety_critical_claims_require_a_subject_matter_reviewer(
+        self, db: Session, permitted_document
+    ) -> None:
+        add_section(db, permitted_document, PESTICIDE)
+
+        claim_service.propose_claims(db, document=permitted_document)
+
+        item = db.scalars(select(ReviewQueueItem)).one()
+        assert item.requires_subject_matter_expert is True
+        # Still PENDING: a different state would drop it out of the pending
+        # count and hide it rather than escalate it.
+        assert item.state is ReviewState.PENDING
+
+    def test_a_pesticide_claim_outranks_a_routine_one(
+        self, db: Session, permitted_document
+    ) -> None:
+        add_section(db, permitted_document, PESTICIDE, page=1, ordinal=0)
+        add_section(
+            db, permitted_document,
+            "Grain yield reached 4.5 t/ha under the recommended practice.",
+            page=2, ordinal=1,
+        )
+
+        claim_service.propose_claims(db, document=permitted_document)
+
+        by_priority = db.scalars(
+            select(ReviewQueueItem).order_by(ReviewQueueItem.priority)
+        ).all()
+        first = db.get(KnowledgeClaim, by_priority[0].claim_id)
+        assert first.risk_level is RiskLevel.HIGH
+        assert by_priority[0].priority < by_priority[-1].priority
+
+    def test_requeueing_does_not_stack_duplicate_work_on_a_reviewer(
+        self, db: Session, permitted_document
+    ) -> None:
+        add_section(db, permitted_document, NITROGEN)
+
+        claim_service.propose_claims(db, document=permitted_document)
+        claim_service.propose_claims(db, document=permitted_document)
+
+        assert len(db.scalars(select(ReviewQueueItem)).all()) == 1
+
+    def test_backfill_queues_claims_that_predate_the_queue(
+        self, db: Session, permitted_document
+    ) -> None:
+        # 1,029 claims were proposed in production before the queue was wired.
+        add_section(db, permitted_document, NITROGEN)
+        claim_service.propose_claims(db, document=permitted_document)
+        for item in db.scalars(select(ReviewQueueItem)).all():
+            db.delete(item)
+        db.flush()
+
+        result = claim_service.backfill_review_queue(db)
+
+        assert result["queued"] == 1
+        assert len(db.scalars(select(ReviewQueueItem)).all()) == 1
+
+    def test_backfill_is_idempotent(
+        self, db: Session, permitted_document
+    ) -> None:
+        add_section(db, permitted_document, NITROGEN)
+        claim_service.propose_claims(db, document=permitted_document)
+
+        result = claim_service.backfill_review_queue(db)
+
+        assert result["queued"] == 0
+        assert len(db.scalars(select(ReviewQueueItem)).all()) == 1

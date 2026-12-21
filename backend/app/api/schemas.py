@@ -603,6 +603,39 @@ class TaxonomySourceReference(BaseModel):
     note: str
 
 
+class ReviewQueueItemRead(BaseModel):
+    id: str
+    claim_id: str | None = None
+    record_id: str | None = None
+    state: str
+    priority: int
+    requires_subject_matter_expert: bool
+    reason: str | None = None
+    claim_type: str | None = None
+    statement: str | None = None
+    crop_name: str | None = None
+    region: str | None = None
+    risk_level: str | None = None
+    page_number: int | None = None
+    citation: str | None = None
+    source_url: str | None = None
+
+
+class ReviewQueueResponse(BaseModel):
+    items: list[ReviewQueueItemRead]
+    total: int
+    pending: int
+    requiring_expert: int
+    limit: int
+    offset: int
+
+
+class ReviewQueueBackfillResponse(BaseModel):
+    examined: int
+    queued: int
+    already_queued: int
+
+
 class ClaimProposalRequest(BaseModel):
     """Bounded by design, like every other extraction entry point."""
 
