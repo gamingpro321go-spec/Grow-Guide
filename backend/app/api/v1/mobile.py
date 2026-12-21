@@ -24,8 +24,10 @@ a server upgrade cannot hand an old build something it cannot read.
 from __future__ import annotations
 
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -51,6 +53,7 @@ from app.database.models import (
     Species,
     SpeciesName,
     TaxonomicSynonym,
+    UserSubmission,
     VerificationStatus,
 )
 from app.database.session import engine, get_db
@@ -827,6 +830,55 @@ def mobile_graph_related(
             "applies only in a particular region or season states that in its "
             "conditions, and must not be applied outside them."
         ),
+    }
+
+
+class MobileSubmissionRequest(BaseModel):
+    submission_type: Literal["observation", "question", "correction", "pest_report"] = (
+        "observation"
+    )
+    crop_or_subject: str | None = Field(default=None, max_length=160)
+    title: str = Field(..., min_length=3, max_length=200)
+    details: str = Field(..., min_length=5, max_length=4000)
+    region: str | None = Field(default=None, max_length=160)
+    language_code: str = Field(default="en", max_length=16)
+    reporter_name: str | None = Field(default=None, max_length=120)
+    client_app_version: str | None = Field(default=None, max_length=32)
+    metadata: dict = Field(default_factory=dict)
+
+
+@router.post("/submissions", status_code=status.HTTP_201_CREATED)
+def mobile_submit(
+    payload: MobileSubmissionRequest,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Receive a field observation, question, or correction from the mobile app.
+
+    Unauthenticated by design so farmers using the Play Store app can report
+    issues or ask unanswered questions without an admin account. Every item
+    is stored in ``pending`` status and never enters the knowledge base until
+    an administrator or reviewer inspects it in the Foundry dashboard.
+    """
+    row = UserSubmission(
+        submission_type=payload.submission_type,
+        crop_or_subject=(payload.crop_or_subject or "").strip() or None,
+        title=payload.title.strip(),
+        details=payload.details.strip(),
+        region=(payload.region or "").strip() or None,
+        language_code=(payload.language_code or "en").strip()[:16] or "en",
+        reporter_name=(payload.reporter_name or "").strip() or None,
+        status="pending",
+        client_app_version=(payload.client_app_version or "").strip() or None,
+        metadata_json=payload.metadata if isinstance(payload.metadata, dict) else {},
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return {
+        "id": str(row.id),
+        "status": row.status,
+        "created_at": row.created_at.isoformat() if row.created_at else None,
+        "message": "Received. Our agricultural team will review this.",
     }
 
 

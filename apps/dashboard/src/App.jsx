@@ -29,6 +29,7 @@ import Research from './pages/Research.jsx'
 import SourceDetail from './pages/SourceDetail.jsx'
 import SourceIngestion from './pages/SourceIngestion.jsx'
 import Species from './pages/Species.jsx'
+import Submissions from './pages/Submissions.jsx'
 import SystemSettings from './pages/SystemSettings.jsx'
 import UrlHistory from './pages/UrlHistory.jsx'
 import UsersAndRoles from './pages/UsersAndRoles.jsx'
@@ -159,6 +160,7 @@ export default function App() {
           />
         ))}
         <Route path="/review-queue" element={<EvidenceReview />} />
+        <Route path="/submissions" element={<Submissions />} />
         <Route path="/jobs" element={<IngestionJobs />} />
         <Route path="/job-queue" element={<JobQueue />} />
         <Route path="/jobs/:jobId" element={<JobDetail />} />

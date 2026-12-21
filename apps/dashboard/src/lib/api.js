@@ -4,11 +4,44 @@
 // The only credential it holds is the signed-in administrator's own session
 // token, obtained from the backend at login.
 
-// In development the Vite proxy forwards /api to the local backend, so the
-// base is empty. In production the dashboard and the API are on different
-// hosts, so VITE_API_BASE_URL must point at the backend. It is a public
-// value by definition -- never put a key in a VITE_* variable.
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
+// Where the API lives, resolved in three steps so a missing build-time
+// variable cannot silently break the whole dashboard.
+//
+// That is not hypothetical: the deployed bundle was built without
+// VITE_API_BASE_URL, so the base was empty, every request went to the
+// dashboard's own origin, and login failed with "is the backend running on
+// port 8000?" -- advice that is only ever correct on a developer's machine. A
+// single unset variable should not be able to produce a working-looking site
+// that cannot talk to anything.
+//
+// 1. An explicit VITE_API_BASE_URL always wins, so any deployment can point
+//    itself somewhere else without a code change.
+// 2. On localhost the base stays empty and the Vite dev proxy forwards /api
+//    to the local backend, which is what development expects.
+// 3. Anywhere else, fall back to the known production API.
+//
+// All three are public values. Never put a key in a VITE_* variable: anything
+// prefixed that way is compiled into the browser bundle.
+const PRODUCTION_API = 'https://growguide-api-9fii.onrender.com'
+
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', ''])
+
+function resolveApiBase() {
+  const configured = (import.meta.env.VITE_API_BASE_URL || '').trim()
+  if (configured) return configured.replace(/\/$/, '')
+
+  const host = typeof window === 'undefined' ? '' : window.location.hostname
+  if (LOCAL_HOSTS.has(host)) return ''
+
+  return PRODUCTION_API
+}
+
+const API_BASE = resolveApiBase()
+
+/** Where this bundle will send requests. Shown on the login screen. */
+export function apiBaseUrl() {
+  return API_BASE || window.location.origin
+}
 
 const TOKEN_KEY = 'foundry.token'
 
@@ -51,8 +84,16 @@ async function request(path, { method = 'GET', body, form, headers = {} } = {}) 
       body: payload,
     })
   } catch (networkError) {
+    // Name the URL that actually failed. The previous message asked whether
+    // the backend was running on port 8000, which told a production user
+    // nothing and pointed them at the wrong machine.
+    const target = API_BASE || window.location.origin
     throw new ApiError(
-      'Cannot reach the Foundry API. Is the backend running on port 8000?',
+      `Cannot reach the Foundry API at ${target}. ` +
+        'On a free host the first request after idle can take about 50 ' +
+        'seconds while the service wakes up, so try once more. If it keeps ' +
+        'failing, check that the backend is running and that this origin is ' +
+        'allowed by its CORS settings.',
       0,
       null,
     )
@@ -281,4 +322,15 @@ export const api = {
   unpublishPackage: (key, payload) =>
     request(`/packages/${key}/unpublish`, { method: 'POST', body: payload }),
   packageVersions: (key) => request(`/packages/${key}/versions`),
+
+  // --- Field submissions from mobile app ---------------------------------
+  submissions: (params = {}) => {
+    const clean = Object.fromEntries(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== ''),
+    )
+    const qs = new URLSearchParams(clean).toString()
+    return request(`/submissions${qs ? `?${qs}` : ''}`)
+  },
+  reviewSubmission: (id, payload) =>
+    request(`/submissions/${id}`, { method: 'PATCH', body: payload }),
 }
