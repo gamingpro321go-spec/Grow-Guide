@@ -71,6 +71,7 @@ AGRICULTURAL_TAXA: dict[str, int] = {
     "Convolvulaceae": 2389,   # sweet potato
     "Dioscoreaceae": 7694,    # yams
     "Apiaceae": 6720,         # coriander, cumin, carrot, fennel
+    "Amaryllidaceae": 7682,   # onion, garlic, shallot
     # --- plants: fruit and plantation --------------------------------------
     "Arecaceae": 7681,        # palms: coconut, oil palm, areca, date
     "Musaceae": 4686,         # banana and plantain
@@ -92,6 +93,8 @@ AGRICULTURAL_TAXA: dict[str, int] = {
     "Euphorbiaceae": 4691,    # cassava, rubber, castor
     "Lamiaceae": 2497,        # mint, tulsi, many medicinals
     "Asteraceae": 3065,       # sunflower, safflower, lettuce
+    "Theaceae": 3189597,      # tea
+    "Rubiaceae": 8798,        # coffee
     # --- livestock, poultry and aquaculture ---------------------------------
     "Bovidae": 9614,          # cattle, buffalo, goat, sheep
     "Suidae": 5302,           # pigs
@@ -112,7 +115,7 @@ TAXA_GROUPS: dict[str, tuple[str, ...]] = {
     "cereals_and_pulses": ("Poaceae", "Fabaceae"),
     "vegetables": (
         "Solanaceae", "Cucurbitaceae", "Brassicaceae", "Amaranthaceae",
-        "Convolvulaceae", "Dioscoreaceae", "Apiaceae",
+        "Convolvulaceae", "Dioscoreaceae", "Apiaceae", "Amaryllidaceae",
     ),
     "fruit": (
         "Arecaceae", "Musaceae", "Rutaceae", "Anacardiaceae", "Myrtaceae",
@@ -121,7 +124,7 @@ TAXA_GROUPS: dict[str, tuple[str, ...]] = {
     ),
     "spices_fibre_medicinal": (
         "Zingiberaceae", "Piperaceae", "Malvaceae", "Euphorbiaceae",
-        "Lamiaceae", "Asteraceae",
+        "Lamiaceae", "Asteraceae", "Theaceae", "Rubiaceae",
     ),
     "oilseeds": ("Linaceae", "Pedaliaceae"),
     "livestock": ("Bovidae", "Suidae"),
