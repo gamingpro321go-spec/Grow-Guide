@@ -193,56 +193,140 @@ hanging request fails cleanly instead of appearing to do nothing.
 | Secret scan | CI pattern over the tree | **clean** |
 | `ADMIN_PASSWORD.txt` | `git check-ignore` | **ignored**, never staged |
 
-Backend suite result is recorded in §6 below.
+### Backend suite
+
+`pytest` — **1362 passed, 2 deselected**, 17 warnings, in 650 s (exit 0).
 
 ## 6. CI and commits
 
-Filled in from the actual run; see the repository for the authoritative record.
+**Candidate commit: `f254451`** — "Tell a waking backend apart from an
+unreachable one at login", on `feat/knowledge-platform`, then fast-forwarded to
+`main`. Because the merge was a fast-forward, the commit running in production is
+byte-for-byte the commit CI tested; no merge commit intervened.
+
+CI run **50758079093**, on `f254451`, **conclusion: success**. Every job and
+every step:
+
+| Job | Result | Steps |
+|---|---|---|
+| Backend (ruff + pytest) | **success** | Install, Lint, Migrations apply cleanly from scratch, Tests — all success |
+| Dashboard (production build) | **success** | Install, **Tests**, Build, bundle secret check — all success |
+| Secret scan | **success** | working-tree credential scan, keystore/env-file refusal |
+| Android (lint) | **success** | Install, ESLint |
+
+The Dashboard job's **Tests** step is new in this commit, so the 21 login tests
+ran in CI, not only locally.
+
+The complete diff was inspected before merging: 7 files, +2953 / −63. Of those
+insertions, 2220 are `package-lock.json` (the vitest and jsdom dev-dependency
+trees) and 311 are the new test file. The production-code change is 175 lines in
+`api.js` and 49 in `Login.jsx`.
 
 ## 7. Deployment status
 
-Filled in after deployment.
+| | |
+|---|---|
+| `main` | `f254451` (fast-forward from `ee980d3`) |
+| Backend API | `/health` reports `environment: production`, `database_dialect: postgresql`; `/health/ready` reports database **ok** and storage **ok** |
+| Backend change in this commit | **none** — the fix is entirely in the dashboard, so no backend redeploy is required |
+| Dashboard | rebuilt and published from `f254451` by Vercel on push to `main`, confirmed by fetching the live bundle and finding the new cold-start message in it |
+
+Render's own dashboard, deployment history and logs could not be read from this
+environment; see §9. The backend state above is what the running service itself
+reports over HTTPS.
 
 ## 8. Real browser login verification
 
-**NOT VERIFIED BY BROWSER.** The Claude browser extension is not connected in
-this environment:
+### What was verified
 
-> Browser extension is not connected. Please ensure the Claude browser extension
-> is installed and running.
+**The deployed bundle is the fixed one.** The live dashboard serves
+`assets/index-eqXKy50O.js`, and that file contains the correct API host plus
+every string introduced by this fix:
 
-So console output, the network panel and a click-through login could not be
-captured. What was verified instead, against production over HTTPS with the
-dashboard's exact `Origin` header:
+| String in the live bundle | Present |
+|---|---|
+| `growguide-api-9fii.onrender.com` | yes |
+| "is starting up and is not ready" (cold start) | yes |
+| "did not answer within" (timeout) | yes |
+| "Waking the server" (progress panel) | yes |
+| "was not accepted" (invalid credentials) | yes |
+| "unreachable or its response was" (blocked or unreachable) | yes |
+
+So the fix is in production, not merely in the repository.
+
+**A real login succeeds against production.** Performed over HTTPS with the
+dashboard's exact `Origin` header, using the stored administrator credentials,
+after the deployment:
 
 | Step | Result |
 |---|---|
-| `POST /api/v1/auth/login`, bad credentials | **401** with correct CORS headers |
-| `POST /api/v1/auth/login`, real credentials | **200**, token issued |
-| `GET /api/v1/auth/me` | **200** |
-| `GET /api/v1/overview` | **200** |
-| `GET /api/v1/users/roles` | **200** |
-| `GET /api/v1/graph/statistics` | **200** |
-| `GET /api/v1/ai/configuration` | **200** |
-| `OPTIONS` preflight with `Authorization` | **200**, header allowed |
+| `GET /health` | **200** — `environment: production`, `database_dialect: postgresql` |
+| `GET /health/ready` | **200** — database **ok**, storage **ok** |
+| `POST /auth/login`, wrong password | **401**, with `access-control-allow-origin: https://grow-guide-mauve.vercel.app` |
+| `OPTIONS /auth/login` preflight | **200**, `Authorization` among the allowed headers |
+| `POST /auth/login`, real credentials | **200**, access token issued |
+| `GET /auth/me` | **200** |
+| `GET /overview` | **200** |
+| `GET /users/roles` | **200** |
+| `GET /graph/statistics` | **200** |
+| `GET /ai/configuration` | **200** |
+| `GET /auth/me` with **no** token | **401** |
+| `GET /auth/me` with an **invalid** token | **401** |
 
-That exercises the same HTTP the browser performs, including CORS, but it is not
-a substitute for a real click-through. It is recorded as such.
+The last two confirm authentication is still mandatory: nothing in this fix
+weakened it, and CORS remains restricted to the one approved origin rather than
+a wildcard.
+
+### What was NOT verified
+
+**No click-through in a real browser.** The Claude browser extension is not
+connected in this environment — `list_connected_browsers` returns an empty
+list, and earlier attempts reported:
+
+> Browser extension is not connected. Please ensure the Claude browser
+> extension is installed and running.
+
+So the browser console, the network panel, the CORS preflight *as the browser
+performs it*, and the visual result of typing credentials into the form were not
+captured. The checks above exercise the same HTTP exchange, including the
+`Origin` header and the preflight, but they are not a substitute for a human
+loading the page. **This is recorded as unverified rather than assumed.**
 
 ## 9. Remaining human-only actions
 
-1. **Confirm the login in a browser.** Open the dashboard, sign in with the
-   credentials in `ADMIN_PASSWORD.txt`, and confirm the dashboard loads. If the
-   service was idle you should now see *"Waking the server — attempt 2 of 4"*
-   instead of a failure.
-2. **Render logs and configuration could not be inspected.** There is no Render
-   API key or CLI configuration in this environment, and
-   `GET /actions/jobs/{id}/logs` style access does not exist for Render here.
-   Deployment history, crash/restart records, memory usage and the environment
-   variable *names* were therefore not read directly. If you want those checked,
-   either share read-only dashboard access or paste the service's recent logs.
-   Everything diagnosed above came from black-box probing of the live service.
-3. **Consider a keep-warm ping** if the cold start is disruptive. A free uptime
-   monitor polling `/health` every ten minutes keeps the service awake within
-   the free tier. This is a deployment choice, not a code change, and the
-   platform does not claim to do it.
+1. **Load the dashboard and sign in, to confirm it visually.** Everything above
+   says the fix is deployed and that the same HTTP exchange a browser makes
+   succeeds, but no one has actually watched the page. Open
+   <https://grow-guide-mauve.vercel.app/login>, sign in with the credentials in
+   `ADMIN_PASSWORD.txt`, and expect one of two things: an immediate sign-in if
+   the service is warm, or *"Waking the server — attempt 2 of 4"* for up to
+   about a minute if it was idle — then sign-in. The old
+   "Cannot reach the Foundry API" should not appear.
+
+2. **Render's dashboard, logs and deployment history could not be inspected.**
+   This environment has no Render API key, no Render CLI configuration, and no
+   `RENDER_*` environment variable, so the service's deploy history, crash and
+   restart records, start command, port binding, memory usage and environment
+   variable *names* were not read directly. Everything in §1 and §2 was derived
+   from black-box probing of the live service, which was sufficient to identify
+   the cause but cannot confirm there was no additional restart or
+   out-of-memory event behind it.
+   **If you want that confirmed**, open the Render service → Logs and Events and
+   look for restarts or OOM kills around the failures, or paste the recent log
+   output here. Note that no backend change was needed for this fix, so no
+   Render redeploy is pending.
+
+3. **Optional: keep the service warm.** The cold start is inherent to the free
+   plan, and the fix makes it survivable rather than absent — a first login
+   after idle still waits up to about a minute. A free uptime monitor polling
+   `https://growguide-api-9fii.onrender.com/health` every ten minutes removes
+   that wait entirely and stays within the free tier. This is a hosting
+   decision, not a code change, and it costs nothing.
+
+4. **Still outstanding from an earlier request:** how you want Foundry linked to
+   the main Grow-Guide app. I asked which of four meanings you intended —
+   shared sign-in, the Android app reading Foundry's published knowledge, a
+   one-way content export, or a single combined deployment — and that question
+   is still open. The Android client already has `android/src/foundry.js`
+   pointing at this API, so the groundwork is there; the choice of what
+   "linked" should mean is yours.
