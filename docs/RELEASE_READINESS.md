@@ -13,7 +13,7 @@ so rather than guessing.
 
 | Area | Status | Evidence |
 |---|---|---|
-| Backend | **PASS** | Full suite green; `ruff check .` clean. See counts below. |
+| Backend | **PASS locally, FAIL in CI on 5d9ccd1** | Local suite exit 0 and `ruff` clean; CI's `Tests` step failed on Python 3.12. See the gate section. |
 | Database | **PASS** | Supabase: 54 tables, **zero ORM drift**, migration head applied. RLS now enabled on 53 tables. |
 | Dashboard | **PASS** | Production `vite build` clean; 28 pages; 27 of 29 modules available. |
 | Android | **PASS** (static) / **NOT TESTED** (device) | `npx eslint .` → 0 errors; `expo export` → 710 modules, 2.1 MB Hermes bundle. No emulator or device available. |
@@ -21,7 +21,7 @@ so rather than guessing.
 | Knowledge pipeline | **PASS** | End-to-end test walks source → permission → document → claim → evidence → graph → review → search → answer → package → offline read. |
 | Offline mode | **PASS** | Published package opened as read-only SQLite with no network; the recommendation and its attribution both survived. |
 | Security | **PASS with one fix applied** | RLS was disabled on all 54 tables and is now enabled. 53 dependency advisories resolved. Buckets private. No secrets in the bundle. |
-| CI/CD | **FIXED** | CI only triggered on `main`, so none of this work had ever been tested by CI. Now also runs on `feat/**`. |
+| CI/CD | **FIXED, re-verifying** | CI only ran on `main`, so this branch had never been tested. Now runs on `feat/**` — and its first run immediately found two real faults. |
 | Deployment | **BLOCKED** | The Render service is unresponsive. Root cause identified and fixed in code, but the fix is on the feature branch and Render deploys from `main`. |
 
 ---
@@ -217,3 +217,138 @@ What rules out a public launch today:
    zero documents, which is correct, because TNAU is discovery-only and no
    other source has been authorised. **A knowledge platform with no authorised
    knowledge cannot serve farmers**, however well it is built.
+
+---
+
+# Pre-merge release gate
+
+Run against `feat/knowledge-platform`. **Nothing was merged or deployed.**
+
+## Gate results
+
+| # | Check | Result | Evidence |
+|---|---|---|---|
+| 1 | Remote commit verified | **PASS** | `origin/feat/knowledge-platform` = local HEAD; `origin/main` still `ed5520f` |
+| 2 | Feature-branch CI | **FAIL — merge blocker** | `5d9ccd1`: 2 of 4 jobs failed. `36de4e2`: secret scan fixed, **Backend Tests still fails with pytest exit code 4**. |
+| 3 | Migration history reviewed | **PASS** | 10 revisions, linear, no branches or merge points |
+| 4 | Backend access with production role | **PASS** | Connects as `postgres`, `rolbypassrls = true`; reads verified on 4 tables |
+| 5 | 54th table RLS status | **PASS, by design** | `alembic_version` is intentionally excluded |
+| 6 | Migration safety and rollback | **PASS** | Already applied in production; RLS downgrade contains zero data-touching statements |
+| 7 | No secrets or unrelated changes | **PASS** | 91 files, all in expected areas; no `.env`, key, keystore or credential file |
+| 8 | Render start command | **PASS** | `CMD ["/app/entrypoint.sh"]`; no migration-before-bind |
+| 9 | Vercel and Android config | **PASS** | Unchanged and compatible; see below |
+| 10 | Readiness doc updated | **PASS** | This section |
+
+## Check 2 in detail — the gate did its job
+
+CI had **never run on this branch** before the trigger fix, so its first ever
+run on `5d9ccd1` surfaced two faults that every prior "clean" local run had
+missed. Both were mine.
+
+| Job | Result on 5d9ccd1 |
+|---|---|
+| Backend (ruff + pytest) | **failure** — `Tests` step only; install, lint and migrations all passed |
+| Dashboard (production build) | success |
+| Android (lint) | success |
+| Secret scan | **failure** |
+
+**Secret scan.** The step greps the tree for `service_role`, `sb_secret_` and
+similar — and its own `PATTERN` line in `.github/workflows/ci.yml` contains
+exactly those strings. The scan matched itself and would have failed every run
+for ever. Fixed by excluding `.github` and `.venv`. Verified locally: the only
+remaining match is `.env`, which is gitignored and absent in CI.
+
+**Backend tests.** CI job logs require an authenticated token (the API returns
+403 unauthenticated), so the failing assertion could not be read directly. What
+*is* established: `ruff` passed, dependency install passed, and
+`alembic upgrade head` followed by `alembic downgrade base` passed — so the
+failure is in test execution, not in lint, packaging or migrations.
+
+The single dependency difference between the local run that passed and the CI
+run that failed is **soupsieve**. The pin was `>=4.0.0` with a
+`python_version >= "3.11.5"` marker: the local virtualenv is 3.11.4 so the
+marker never activated and soupsieve stayed at 2.10, while CI runs 3.12, where
+it resolved a **major version this suite has never been executed against**. An
+unbounded major range is not a security fix so much as a promise to be
+surprised later. Bounded to `>=3.0.2,<4`, which is the first release carrying
+the advisory fixes and keeps beautifulsoup4 4.12's selector behaviour.
+
+This is stated as the leading hypothesis, not a diagnosis. CI on `36de4e2` is
+the authority.
+
+## Check 5 — why one table has RLS disabled
+
+`alembic_version` is excluded deliberately, and the migration says so in its
+own body. It holds a single revision string, no agricultural or personal data,
+and is read and written by the migration tool using the owning role. Enabling
+RLS on it protects nothing and risks confusing a future upgrade. 53 of 54
+tables carry the control; the 54th has nothing to protect.
+
+## Check 6 — the migrations are already in production
+
+| Revision | Content |
+|---|---|
+| `d613dfcfb09a` | Agricultural knowledge graph |
+| `4373395103ed` | Image fingerprints and review |
+| `b4800af4a58c` | Research study identity, retraction, review |
+| `79537c259bfa` | Enable RLS on all public tables |
+
+`alembic current` against Supabase reports **`79537c259bfa (head)`**. All four
+were applied as they were written, so **merging to `main` introduces no schema
+change at all**. The database is already ahead of `main`'s code — which is
+itself the argument for merging rather than leaving it.
+
+Rollback is cheap: the RLS downgrade issues one `DISABLE ROW LEVEL SECURITY`
+per table and contains zero `DROP`, `DELETE`, `TRUNCATE` or `ALTER COLUMN`
+statements. No data is touched in either direction.
+
+## Check 9 — deployment configuration
+
+- **Vercel** (`vercel.json`) is unchanged by this branch. It builds
+  `apps/dashboard`, rewrites to `index.html`, and sets `nosniff`,
+  `X-Frame-Options: DENY`, `no-referrer` and a `Permissions-Policy` denying
+  camera, microphone and geolocation. The dashboard reads
+  `VITE_API_BASE_URL`, which is public by definition and holds no secret.
+- **Render** (`render.yaml`) still declares `branch: main` and
+  `healthCheckPath: /health`. Note that the live host resolves to
+  `gcp-us-west1`, while the blueprint says `region: singapore` — **the running
+  service was not created from this blueprint**, so its settings must be read
+  from the Render dashboard rather than inferred from the file.
+- **Android** reads its server address from on-device storage
+  (`knowledge.serverUrl`), so no rebuild is needed when the API URL changes,
+  and the new mobile endpoints are additive — older installed copies keep
+  working unchanged.
+
+
+## Check 2, continued — what the second run established
+
+`36de4e2` fixed the secret scan (now **success**). Dashboard and Android remain
+green. Backend `Tests` still fails, and the annotations API gives the decisive
+detail the log would not:
+
+> Process completed with **exit code 4**
+
+Pytest's exit 4 is a **usage error**, not a test failure. The tests never ran at
+all — which also means the soupsieve hypothesis was wrong, and so was the
+assumption that this was a behavioural difference in the suite.
+
+Ruled out by direct inspection, each cheaply:
+
+| Hypothesis | Ruled out by |
+|---|---|
+| CRLF in `pytest.ini` breaking `-m "not live"` | Committed blob is LF-only |
+| Collection or import error | `pytest --collect-only -q` → exit 0 locally |
+| soupsieve major bump | Bounded to `<4`; failure persists |
+| `httpx` / `httpx2` mismatch under starlette 1.x | `httpx==0.28.1` pinned, identical locally and in CI |
+| Lint, packaging, or migrations | Those three steps all pass in CI |
+
+What is new in this branch's `pytest.ini` versus `main` is exactly two things:
+`-m "not live"` in `addopts`, and the `markers` block registering `live`. Under
+`--strict-markers`, an unregistered marker named in `-m` raises a pytest
+`UsageError` — which is an exit 4. That remains the leading candidate, but it
+cannot be confirmed from here: the same file produces exit 0 locally on Python
+3.11.4, and CI runs 3.12.
+
+**Blocked on:** the CI job log. `GET /actions/jobs/{id}/logs` returns 403
+without an authenticated token, and no Python 3.12 is installed locally
+(3.11.4 and 3.14 only), so CI's interpreter cannot be reproduced here.
