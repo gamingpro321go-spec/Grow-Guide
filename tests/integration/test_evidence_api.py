@@ -629,3 +629,29 @@ def test_two_different_studies_can_support_the_same_claim(
     ).all()
     assert len(attached) == 2
     assert {r.research_study_id for r in attached} == {s.id for s in studies}
+
+
+class TestReviewQueueRouteOrdering:
+    """A literal path must beat the {claim_id} catch-all.
+
+    In production /claims/review-queue answered 422 because FastAPI matched
+    "review-queue" as a claim UUID. The same trap has now caught this project
+    three times, so it gets a test rather than another fix.
+    """
+
+    def test_review_queue_is_not_parsed_as_a_claim_id(
+        self, client: TestClient, admin_headers: dict
+    ) -> None:
+        response = client.get("/api/v1/claims/review-queue", headers=admin_headers)
+
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert "items" in body
+        assert "requiring_expert" in body
+
+    def test_statistics_is_not_parsed_as_a_claim_id_either(
+        self, client: TestClient, admin_headers: dict
+    ) -> None:
+        response = client.get("/api/v1/claims/statistics", headers=admin_headers)
+
+        assert response.status_code == 200, response.text
