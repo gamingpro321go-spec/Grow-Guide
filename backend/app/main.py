@@ -26,6 +26,7 @@ from app.api.v1 import quality as quality_router
 from app.api.v1 import research as research_router
 from app.api.v1 import sources as sources_router
 from app.api.v1 import storage as storage_router
+from app.api.v1 import submissions as submissions_router
 from app.api.v1 import taxonomy as taxonomy_router
 from app.api.v1 import users as users_router
 from app.collectors.permissions import PermissionDeniedError
@@ -99,6 +100,7 @@ app.add_middleware(
 _RATE_LIMITS: dict[str, tuple[int, int]] = {
     # path prefix -> (max requests, window seconds)
     "/api/v1/auth/login": (10, 60),
+    "/api/v1/mobile/submissions": (10, 60),
     "/api/v1": (300, 60),
 }
 _hits: dict[tuple[str, str], deque[float]] = defaultdict(deque)
@@ -204,6 +206,7 @@ app.include_router(jobs_admin_router.router, prefix=prefix)
 app.include_router(overview_router.router, prefix=prefix)
 app.include_router(packages_router.router, prefix=prefix)
 app.include_router(storage_router.router, prefix=prefix)
+app.include_router(submissions_router.router, prefix=prefix)
 # The contract the Android application depends on; see app/api/v1/mobile.py.
 app.include_router(mobile_router.router, prefix=prefix)
 

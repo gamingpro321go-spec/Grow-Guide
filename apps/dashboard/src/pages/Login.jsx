@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { apiBaseUrl } from '../lib/api.js'
 import { useAuth } from '../lib/auth.jsx'
 import { Spinner } from '../components/States.jsx'
 
@@ -92,6 +93,13 @@ export default function Login() {
             Accounts are created by an administrator with{' '}
             <code className="font-mono">python -m app.cli create-admin</code>. Credentials are
             never stored in this dashboard bundle.
+          </p>
+
+          {/* Shown because a dashboard pointed at the wrong API looks
+              identical to a dashboard with a broken backend, and that
+              ambiguity cost real debugging time. */}
+          <p className="text-xs text-neutral-400">
+            API: <code className="font-mono">{apiBaseUrl()}</code>
           </p>
         </form>
       </div>

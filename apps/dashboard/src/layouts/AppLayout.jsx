@@ -42,6 +42,7 @@ export const NAV_SECTIONS = [
       { to: '/duplicates', label: 'Duplicate Detection', key: 'duplicates' },
       { to: '/conflicts', label: 'Conflicts', key: 'conflicts' },
       { to: '/review-queue', label: 'Review Queue', key: 'review-queue' },
+      { to: '/submissions', label: 'Field Submissions', key: 'submissions' },
       { to: '/languages', label: 'Language Management', key: 'languages' },
     ],
   },

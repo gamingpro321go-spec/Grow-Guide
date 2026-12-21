@@ -77,6 +77,7 @@ from app.database.models.sources import (
     SourcePageObservation,
     SourcePermission,
 )
+from app.database.models.submissions import UserSubmission
 from app.database.models.taxonomy import (
     Species,
     SpeciesName,
@@ -142,6 +143,7 @@ __all__ = [
     "AuditLog",
     # users
     "User",
+    "UserSubmission",
     # enums
     "AgriculturalCategory",
     "CollectionScope",
