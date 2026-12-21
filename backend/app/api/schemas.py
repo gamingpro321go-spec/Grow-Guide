@@ -603,6 +603,33 @@ class TaxonomySourceReference(BaseModel):
     note: str
 
 
+class ClaimProposalRequest(BaseModel):
+    """Bounded by design, like every other extraction entry point."""
+
+    max_claims: int = Field(
+        default=40,
+        ge=1,
+        le=500,
+        description=(
+            "Stop after this many new claims from this document. A review "
+            "queue nobody can finish is the same as no review queue."
+        ),
+    )
+
+
+class ClaimProposalResponse(BaseModel):
+    document_id: str
+    record_id: str | None = None
+    sections_seen: int = 0
+    sections_eligible: int = 0
+    claims_created: int = 0
+    claims_existing: int = 0
+    quantitative_claims: int = 0
+    qualitative_claims: int = 0
+    high_risk: int = 0
+    skipped: dict[str, int] = Field(default_factory=dict)
+
+
 class SpeciesImportRequest(BaseModel):
     """Bounded by design: an unbounded import gives no definite answer."""
 

@@ -20,6 +20,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.schemas import (
+    ClaimProposalRequest,
+    ClaimProposalResponse,
     DocumentDetail,
     DocumentIngestRequest,
     DocumentListResponse,
@@ -45,6 +47,7 @@ from app.database.models import (
     User,
 )
 from app.database.session import get_db
+from app.knowledge import claims as claim_service
 from app.processing.documents import (
     DocumentPermissionError,
     document_statistics,
@@ -399,3 +402,66 @@ def post_review(
         user_agent=user_agent,
     )
     return _to_read(db, updated)
+
+
+@router.post(
+    "/{document_id}/claims",
+    response_model=ClaimProposalResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def propose_claims(
+    document_id: uuid.UUID,
+    payload: ClaimProposalRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    # Proposing candidates is collection work, not a review decision. Nothing
+    # here approves anything: every claim lands unverified.
+    current_user: User = Depends(require_collector),
+) -> ClaimProposalResponse:
+    """Propose candidate knowledge claims from this document's stored text.
+
+    Runs the deterministic extractor over the document's sections and writes
+    the sentences that carry a quantity as unverified candidate claims, each
+    with evidence pointing at the page it came from.
+
+    Idempotent: a claim is identified by its document and normalised statement,
+    so re-running adds nothing. Safety-critical statements are marked high risk
+    and their record is routed to ``HIGH_RISK`` review, which an ordinary
+    reviewer cannot clear.
+    """
+    document = db.get(SourceDocument, document_id)
+    if document is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Document not found"
+        )
+
+    try:
+        result = claim_service.propose_claims(
+            db,
+            document=document,
+            max_claims=payload.max_claims,
+            actor=current_user,
+        )
+    except claim_service.ClaimsNotPermitted as exc:
+        # 403: a permission decision, and the message says what to record.
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
+        ) from exc
+
+    ip, user_agent = client_fingerprint(request)
+    audit.record(
+        db,
+        action="document.claims_proposed",
+        actor=audit.user_actor(current_user),
+        entity_type="source_document",
+        entity_id=document.id,
+        summary=(
+            f"Proposed {result.claims_created} candidate claim(s) "
+            f"({result.high_risk} high risk) from {document.url}"
+        ),
+        payload=result.as_dict(),
+        ip_address=ip,
+        user_agent=user_agent,
+    )
+    db.commit()
+    return ClaimProposalResponse(**result.as_dict())
