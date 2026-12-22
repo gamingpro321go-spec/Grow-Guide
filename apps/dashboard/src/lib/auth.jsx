@@ -49,6 +49,10 @@ export function AuthProvider({ children }) {
       logout,
       isAdmin: user?.role === 'admin',
       canReview: ['admin', 'reviewer', 'subject_matter_reviewer'].includes(user?.role),
+      // Approving a high-risk claim -- pesticide, chemical, dose, veterinary
+      // -- needs agricultural judgement, not account seniority. The admin role
+      // deliberately does not carry it; the backend enforces the same rule.
+      canReviewHighRisk: user?.role === 'subject_matter_reviewer',
     }),
     [user, loading, login, logout],
   )

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { api } from '../lib/api.js'
 import { useAuth } from '../lib/auth.jsx'
 import { formatDateTime, formatNumber, humanise, useApi } from '../lib/useApi.js'
-import { EmptyState, ErrorState, LoadingState } from '../components/States.jsx'
+import { EmptyState, ErrorState, LoadingState, Spinner } from '../components/States.jsx'
 
 const PAGE_SIZE = 25
 
@@ -238,6 +238,121 @@ function EvidencePanel({ evidence, onChanged, canReview, isExpert }) {
   )
 }
 
+
+/**
+ * The decision controls for one claim.
+ *
+ * A high-risk claim can be rejected or sent back by anyone who can review, but
+ * approved only by a subject-matter reviewer. Refusing something is never the
+ * dangerous direction, so the gate is one-sided on purpose. The button is
+ * disabled rather than hidden, with the reason shown, because a reviewer who
+ * cannot see why they are blocked assumes the system is broken.
+ */
+function ClaimDecision({ claim, onDone }) {
+  const { canReview, canReviewHighRisk } = useAuth()
+  const [notes, setNotes] = useState('')
+  const [busy, setBusy] = useState(null)
+  const [error, setError] = useState(null)
+  const [done, setDone] = useState(null)
+
+  if (!canReview) return null
+
+  const highRisk = claim.risk_level === 'high'
+  const blocked = highRisk && !canReviewHighRisk
+  const decided = ['human_reviewed', 'expert_verified', 'disputed'].includes(
+    claim.verification_status,
+  )
+
+  async function submit(decision) {
+    setBusy(decision)
+    setError(null)
+    try {
+      const result = await api.reviewClaim(claim.id, {
+        decision,
+        notes: notes.trim() || null,
+      })
+      setDone(result)
+      setNotes('')
+      onDone()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <div className="card card-pad space-y-3">
+      <div className="flex items-center justify-between">
+        <h3 className="text-sm font-semibold text-neutral-800">Your decision</h3>
+        {highRisk ? (
+          <span className="chip bg-red-50 text-red-700">high risk</span>
+        ) : null}
+      </div>
+
+      {decided ? (
+        <p className="text-xs text-neutral-600">
+          Already reviewed — status <strong>{claim.verification_status}</strong>.
+          Submitting again records a new decision; the trail keeps both.
+        </p>
+      ) : null}
+
+      {blocked ? (
+        <p className="rounded-md border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+          This claim is marked high risk, so approving it needs a subject-matter
+          reviewer. Being an administrator does not grant that. You can still
+          reject it or ask for a correction.
+        </p>
+      ) : null}
+
+      <textarea
+        className="input min-h-20 w-full text-sm"
+        placeholder="What you checked — which page you opened, and what it said."
+        value={notes}
+        onChange={(e) => setNotes(e.target.value)}
+      />
+
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          className="btn-primary"
+          disabled={blocked || busy !== null}
+          title={blocked ? 'Needs a subject-matter reviewer' : 'Approve this claim'}
+          onClick={() => submit('approve')}
+        >
+          {busy === 'approve' ? <Spinner /> : null}
+          Approve claim
+        </button>
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={busy !== null}
+          onClick={() => submit('needs_correction')}
+        >
+          Request correction
+        </button>
+        <button
+          type="button"
+          className="btn-secondary"
+          disabled={busy !== null}
+          onClick={() => submit('reject')}
+        >
+          Reject
+        </button>
+      </div>
+
+      {error ? <p className="text-xs text-red-700">{error}</p> : null}
+      {done ? (
+        <p className="text-xs text-foundry-800">
+          Recorded: <strong>{done.decision}</strong> — status now{' '}
+          <strong>{done.verification_status}</strong>
+          {done.expert_review ? ' (expert verified)' : ''}. Saved to the audit log.
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
 function ClaimPanel({ claimId, onChanged }) {
   const { canReview, user } = useAuth()
   const [includeDetached, setIncludeDetached] = useState(false)
@@ -285,6 +400,8 @@ function ClaimPanel({ claimId, onChanged }) {
           </p>
         ) : null}
       </div>
+
+      <ClaimDecision claim={c} onDone={reloadAll} />
 
       {r ? (
         <div

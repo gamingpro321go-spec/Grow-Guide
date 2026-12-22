@@ -52,6 +52,7 @@ from app.database.models import (
     SpeciesName,
     Translation,
 )
+from app.knowledge.evidence import HUMAN_VERIFIED
 from app.packages.schema import (
     EXPECTED_TABLES,
     FTS_SQL,
@@ -380,9 +381,14 @@ def _populate(
             counts["categories"] += 1
 
     if spec.include_claims and document_ids:
+        # Only claims a person has signed off. Selecting every claim belonging
+        # to an approved document would ship the machine's candidates verbatim
+        # -- including ones a reviewer rejected -- because approving a document
+        # says the extraction is faithful, not that its claims are true.
         for claim in db.scalars(
             select(KnowledgeClaim).where(
-                KnowledgeClaim.source_document_id.in_(document_ids)
+                KnowledgeClaim.source_document_id.in_(document_ids),
+                KnowledgeClaim.verification_status.in_(tuple(HUMAN_VERIFIED)),
             )
         ):
             connection.execute(

@@ -17,6 +17,8 @@ from app.api.schemas import (
     ClaimListResponse,
     ClaimRead,
     ClaimReadinessResponse,
+    ClaimReviewRequest,
+    ClaimReviewResponse,
     ClaimRevisionRead,
     ClaimUpdateRequest,
     EvidenceAttachRequest,
@@ -53,11 +55,13 @@ from app.database.session import get_db
 from app.knowledge import claims as claim_service
 from app.knowledge.evidence import (
     EvidenceError,
+    HighRiskReviewRefused,
     attach_evidence,
     claim_readiness,
     detach_evidence,
     evidence_for_claim,
     evidence_statistics,
+    review_claim,
     review_evidence,
     update_claim,
 )
@@ -573,4 +577,72 @@ def delete_evidence(evidence_id: uuid.UUID, _: User = Depends(require_admin)) ->
             "Evidence is never deleted. Detach it instead, with a reason -- the "
             "record and its history are retained."
         ),
+    )
+
+
+@router.post("/claims/{claim_id}/review", response_model=ClaimReviewResponse)
+def post_claim_review(
+    claim_id: uuid.UUID,
+    payload: ClaimReviewRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_reviewer),
+) -> ClaimReviewResponse:
+    """Approve, reject, or send a claim back for correction.
+
+    Approving a HIGH-risk claim -- pesticide, chemical, dose, veterinary --
+    requires the REVIEW_HIGH_RISK capability, which the administrator role
+    deliberately does not hold. Rejecting one does not: refusing something is
+    never the dangerous direction.
+
+    Only approved claims become publishable; the package builder filters on
+    the status this endpoint sets.
+    """
+    claim = _load_claim(db, claim_id)
+    try:
+        review_claim(
+            db,
+            claim=claim,
+            decision=payload.decision,
+            reviewer=current_user,
+            notes=payload.notes,
+        )
+    except HighRiskReviewRefused as exc:
+        # 403, not 400: this is a permission decision, and the message names
+        # what the reviewer can still do instead.
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
+
+    item = db.scalar(
+        select(ReviewQueueItem).where(ReviewQueueItem.claim_id == claim.id)
+    )
+    ip, user_agent = client_fingerprint(request)
+    audit.record(
+        db,
+        action="claim.review_submitted",
+        actor=audit.user_actor(current_user),
+        entity_type="knowledge_claim",
+        entity_id=claim.id,
+        summary=f"{payload.decision} recorded on claim {claim.id}",
+        payload={"decision": payload.decision, "notes": payload.notes},
+        ip_address=ip,
+        user_agent=user_agent,
+    )
+    db.commit()
+
+    return ClaimReviewResponse(
+        claim_id=str(claim.id),
+        decision=payload.decision,
+        verification_status=claim.verification_status.value,
+        risk_level=claim.risk_level.value,
+        reviewed_by=current_user.email,
+        reviewed_at=claim.reviewed_at.isoformat() if claim.reviewed_at else None,
+        expert_review=claim.verification_status is VerificationStatus.EXPERT_VERIFIED,
+        queue_state=item.state.value if item else None,
+        notes=payload.notes,
     )

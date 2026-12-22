@@ -627,3 +627,123 @@ class TestVersioning:
         )
         # The previous version is still a valid, installable package.
         assert validate_package(first.path, expected_sha256=first.checksum_sha256).ok
+
+
+class TestUnreviewedClaimsAreNotShipped:
+    """Approving a document must not publish its machine-extracted claims.
+
+    The builder previously selected every claim belonging to an approved
+    document. Approving one document would therefore have shipped all of its
+    candidates to farmers verbatim -- including ones a reviewer had rejected --
+    because approving a document says the extraction is faithful, not that its
+    claims are true.
+    """
+
+    def _claim_on(self, db: Session, document, status):
+        from app.database.models import (
+            KnowledgeCategory,
+            KnowledgeClaim,
+            KnowledgeRecord,
+        )
+
+        record = KnowledgeRecord(
+            title="Test record",
+            category=KnowledgeCategory.AGRICULTURE,
+            source_id=document.source_id,
+            source_document_id=document.id,
+            language="en",
+        )
+        db.add(record)
+        db.flush()
+        claim = KnowledgeClaim(
+            record_id=record.id,
+            claim_type="nutrient_requirement",
+            statement=f"Apply 120 kg/ha nitrogen ({status.value}).",
+            source_id=document.source_id,
+            source_url=document.url,
+            source_document_id=document.id,
+            verification_status=status,
+        )
+        db.add(claim)
+        db.flush()
+        return claim
+
+    def _claims_in(self, path: Path) -> list[str]:
+        import sqlite3
+
+        with sqlite3.connect(path) as connection:
+            return [r[0] for r in connection.execute("SELECT statement FROM claims")]
+
+    def test_a_machine_extracted_claim_does_not_reach_the_package(
+        self, db: Session, reviewer_user: User, tmp_path: Path
+    ) -> None:
+        from app.database.models import VerificationStatus
+
+        source = _redistributable_source(db)
+        document = _approved_document(db, source, reviewer_user)
+        self._claim_on(db, document, VerificationStatus.MACHINE_EXTRACTED)
+        db.commit()
+
+        built = build_package(
+            db,
+            PackageSpec(key="unreviewed", display_name="U", version="1.0.0"),
+            output_dir=tmp_path / "p",
+        )
+
+        assert self._claims_in(built.path) == []
+
+    def test_a_rejected_claim_does_not_reach_the_package(
+        self, db: Session, reviewer_user: User, tmp_path: Path
+    ) -> None:
+        from app.database.models import VerificationStatus
+
+        source = _redistributable_source(db)
+        document = _approved_document(db, source, reviewer_user)
+        self._claim_on(db, document, VerificationStatus.DISPUTED)
+        db.commit()
+
+        built = build_package(
+            db,
+            PackageSpec(key="rejected", display_name="R", version="1.0.0"),
+            output_dir=tmp_path / "p",
+        )
+
+        assert self._claims_in(built.path) == []
+
+    def test_a_human_reviewed_claim_does_reach_the_package(
+        self, db: Session, reviewer_user: User, tmp_path: Path
+    ) -> None:
+        from app.database.models import VerificationStatus
+
+        source = _redistributable_source(db)
+        document = _approved_document(db, source, reviewer_user)
+        self._claim_on(db, document, VerificationStatus.HUMAN_REVIEWED)
+        db.commit()
+
+        built = build_package(
+            db,
+            PackageSpec(key="reviewed", display_name="A", version="1.0.0"),
+            output_dir=tmp_path / "p",
+        )
+
+        statements = self._claims_in(built.path)
+        assert len(statements) == 1
+        assert "human_reviewed" in statements[0]
+
+    def test_an_expert_verified_claim_also_reaches_the_package(
+        self, db: Session, reviewer_user: User, tmp_path: Path
+    ) -> None:
+        from app.database.models import VerificationStatus
+
+        source = _redistributable_source(db)
+        document = _approved_document(db, source, reviewer_user)
+        self._claim_on(db, document, VerificationStatus.EXPERT_VERIFIED)
+        db.commit()
+
+        built = build_package(
+            db,
+            PackageSpec(key="expert", display_name="E", version="1.0.0"),
+            output_dir=tmp_path / "p",
+        )
+
+        assert len(self._claims_in(built.path)) == 1

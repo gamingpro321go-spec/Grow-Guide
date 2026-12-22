@@ -23,6 +23,8 @@ from datetime import UTC, datetime
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.auth.roles import Capability as RoleCapability
+from app.auth.roles import role_has
 from app.database.models import (
     ClaimRevision,
     ConflictRecord,
@@ -32,6 +34,9 @@ from app.database.models import (
     EvidenceStance,
     EvidenceStrength,
     KnowledgeClaim,
+    ReviewQueueItem,
+    ReviewState,
+    RiskLevel,
     SourceDocument,
     User,
     VerificationStatus,
@@ -648,3 +653,112 @@ def evidence_statistics(db: Session) -> dict:
         )
         or 0,
     }
+
+
+class HighRiskReviewRefused(PermissionError):
+    """A high-risk claim was reviewed by someone without the expert capability."""
+
+
+def review_claim(
+    db: Session,
+    *,
+    claim: KnowledgeClaim,
+    decision: str,
+    reviewer: User,
+    notes: str | None = None,
+) -> KnowledgeClaim:
+    """Record a human decision on a claim.
+
+    ``decision`` is one of ``approve``, ``reject`` or ``needs_correction``.
+
+    The gate that matters: a claim marked HIGH risk -- pesticide, chemical,
+    dose, veterinary -- can only be approved by a reviewer holding
+    REVIEW_HIGH_RISK. The administrator role deliberately does not hold it.
+    Account ownership is not agronomic qualification, and the one place that
+    distinction has to be enforced is here, at the moment a statement becomes
+    publishable.
+
+    Rejection and correction requests are open to any reviewer: refusing
+    something is never the dangerous direction.
+    """
+    if decision not in {"approve", "reject", "needs_correction"}:
+        raise ValueError(
+            f"Unknown decision {decision!r}. "
+            "Use 'approve', 'reject' or 'needs_correction'."
+        )
+
+    expert = role_has(reviewer.role, RoleCapability.REVIEW_HIGH_RISK)
+    if decision == "approve" and claim.risk_level is RiskLevel.HIGH and not expert:
+        raise HighRiskReviewRefused(
+            "This claim is marked high risk, so it needs a subject-matter "
+            f"reviewer. Your role ({reviewer.role.value}) cannot approve it. "
+            "You can still reject it or request a correction."
+        )
+
+    previous = claim.verification_status.value
+    if decision == "approve":
+        # An expert signing off is a stronger statement than an ordinary
+        # review, and the retrieval layer treats both as publishable.
+        claim.verification_status = (
+            VerificationStatus.EXPERT_VERIFIED if expert
+            else VerificationStatus.HUMAN_REVIEWED
+        )
+    elif decision == "reject":
+        claim.verification_status = VerificationStatus.DISPUTED
+        claim.is_unsupported = True
+    else:
+        # needs_correction: back to unverified so it leaves the publishable
+        # set until someone fixes it.
+        claim.verification_status = VerificationStatus.UNVERIFIED
+
+    claim.reviewed_by_id = reviewer.id
+    claim.reviewed_at = _now().date() if hasattr(_now(), "date") else _now()
+    claim.review_notes = notes
+
+    item = db.scalar(
+        select(ReviewQueueItem).where(ReviewQueueItem.claim_id == claim.id)
+    )
+    if item is not None:
+        item.state = {
+            "approve": ReviewState.APPROVED,
+            "reject": ReviewState.REJECTED,
+            "needs_correction": ReviewState.NEEDS_CORRECTION,
+        }[decision]
+        item.reviewed_by_id = reviewer.id
+        item.reviewed_at = _now()
+        item.notes = notes
+        # Append-only: the trail keeps every decision, so a later reversal
+        # cannot erase who said what.
+        trail = list(item.decision_trail or [])
+        trail.append({
+            "decision": decision,
+            "from_status": previous,
+            "to_status": claim.verification_status.value,
+            "reviewer_id": str(reviewer.id),
+            "expert": expert,
+            "at": _now().isoformat(),
+            "notes": notes,
+        })
+        item.decision_trail = trail
+
+    audit.record(
+        db,
+        action="claim.reviewed",
+        actor=audit.user_actor(reviewer),
+        entity_type="knowledge_claim",
+        entity_id=claim.id,
+        summary=(
+            f"{decision} ({previous} -> {claim.verification_status.value})"
+            f"{' by subject-matter reviewer' if expert else ''}"
+        ),
+        payload={
+            "decision": decision,
+            "from_status": previous,
+            "to_status": claim.verification_status.value,
+            "risk_level": claim.risk_level.value,
+            "expert": expert,
+            "notes": notes,
+        },
+    )
+    db.flush()
+    return claim

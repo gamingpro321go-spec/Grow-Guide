@@ -338,6 +338,10 @@ export const api = {
     request(`/claims/${claimId}/evidence`, { method: 'POST', body: payload }),
   detachEvidence: (id, payload) =>
     request(`/evidence/${id}/detach`, { method: 'POST', body: payload }),
+  reviewClaim: (id, payload) =>
+    request(`/claims/${id}/review`, { method: 'POST', body: payload }),
+  reviewQueue: (params = {}) =>
+    request(`/claims/review-queue?${new URLSearchParams(params)}`),
   reviewEvidence: (id, payload) =>
     request(`/evidence/${id}/review`, { method: 'POST', body: payload }),
   evidenceEvents: (id) => request(`/evidence/${id}/events`),

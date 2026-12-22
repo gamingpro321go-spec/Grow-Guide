@@ -603,6 +603,32 @@ class TaxonomySourceReference(BaseModel):
     note: str
 
 
+class ClaimReviewRequest(BaseModel):
+    """A human decision on one claim."""
+
+    decision: Literal["approve", "reject", "needs_correction"]
+    notes: str | None = Field(
+        default=None,
+        max_length=4000,
+        description=(
+            "What you checked. This is the only record of why the decision "
+            "was made, so write what you actually verified."
+        ),
+    )
+
+
+class ClaimReviewResponse(BaseModel):
+    claim_id: str
+    decision: str
+    verification_status: str
+    risk_level: str
+    reviewed_by: str
+    reviewed_at: str | None = None
+    expert_review: bool = False
+    queue_state: str | None = None
+    notes: str | None = None
+
+
 class ReviewQueueItemRead(BaseModel):
     id: str
     claim_id: str | None = None
