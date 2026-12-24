@@ -20,6 +20,8 @@ export default function Login() {
   const [success, setSuccess] = useState(null)
   const [submitting, setSubmitting] = useState(false)
   const [waking, setWaking] = useState(null)
+  const [signupTotp, setSignupTotp] = useState(null)
+  const [copied, setCopied] = useState(false)
 
   if (loading) {
     return (
@@ -36,6 +38,8 @@ export default function Login() {
     setSuccess(null)
     setPassword('')
     setTotpCode('')
+    setSignupTotp(null)
+    setCopied(false)
   }
 
   async function ensureAwake() {
@@ -66,14 +70,34 @@ export default function Login() {
       }
 
       if (mode === 'signup') {
+        if (signupTotp) {
+          const v = await api.signupVerifyTotp({
+            email: signupTotp.email,
+            code: totpCode.trim(),
+          })
+          setSuccess(
+            v?.message ||
+              'TOTP authenticator verified! Your account is waiting for administrator approval.',
+          )
+          setSignupTotp(null)
+          setTotpCode('')
+          return
+        }
         const res = await api.signup({
           email: email.trim(),
           full_name: fullName.trim() || null,
           password,
         })
+        if (res?.totp_secret) {
+          setSignupTotp({
+            email: res.email || email.trim(),
+            secret: res.totp_secret,
+            otpauth_uri: res.otpauth_uri,
+          })
+        }
         setSuccess(
           res?.message ||
-            'Account created! Waiting for administrator approval before you can sign in.',
+            'Account created! Add the TOTP secret below to your authenticator app, then wait for administrator approval.',
         )
         setPassword('')
         return
@@ -173,83 +197,136 @@ export default function Login() {
             </div>
           )}
 
-          {mode === 'signup' ? (
-            <div>
-              <label className="label" htmlFor="fullName">
-                Full name
-              </label>
-              <input
-                id="fullName"
-                type="text"
-                className="input"
-                placeholder="Your name"
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-              />
-            </div>
-          ) : null}
-
-          <div>
-            <label className="label" htmlFor="email">
-              Email
-            </label>
-            <input
-              id="email"
-              type="email"
-              autoComplete="username"
-              className="input"
-              placeholder="name@growguide.local"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-            />
-          </div>
-
-          {mode === 'forgot' ? (
-            <div>
-              <label className="label" htmlFor="totp">
-                6-digit TOTP Code
-              </label>
-              <input
-                id="totp"
-                type="text"
-                inputMode="numeric"
-                maxLength={6}
-                className="input font-mono tracking-[0.25em]"
-                placeholder="123456"
-                value={totpCode}
-                onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                required
-              />
-            </div>
-          ) : null}
-
-          <div>
-            <div className="flex items-center justify-between">
-              <label className="label" htmlFor="password">
-                {mode === 'forgot' ? 'New password' : 'Password'}
-              </label>
-              {mode === 'signin' ? (
+          {mode === 'signup' && signupTotp ? (
+            <div className="space-y-3 rounded-2xl border border-foundry-200/80 bg-foundry-50/75 p-4">
+              <div>
+                <p className="text-[13px] font-semibold text-foundry-900">
+                  Step 2: Set up TOTP Authenticator
+                </p>
+                <p className="mt-0.5 text-[11.5px] text-foundry-800/80">
+                  Add this key to Google Authenticator, Apple Passwords, or Authy (used for password resets).
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <code className="flex-1 select-all truncate rounded-xl border border-black/[0.08] bg-white px-3 py-2 font-mono text-[12.5px] font-semibold tracking-wider text-neutral-900">
+                  {signupTotp.secret}
+                </code>
                 <button
                   type="button"
-                  onClick={() => switchMode('forgot')}
-                  className="mb-1.5 text-[11px] font-medium text-foundry-700 hover:underline"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(signupTotp.secret)
+                    setCopied(true)
+                    setTimeout(() => setCopied(false), 1800)
+                  }}
+                  className="btn-secondary !py-2 !text-[11.5px]"
                 >
-                  Forgot password?
+                  {copied ? 'Copied!' : 'Copy'}
                 </button>
-              ) : null}
+              </div>
+              <a
+                href={signupTotp.otpauth_uri}
+                className="inline-block text-[11.5px] font-medium text-foundry-700 underline"
+              >
+                Open in authenticator app
+              </a>
+              <div>
+                <label className="label" htmlFor="signup-totp">
+                  Enter 6-digit code to verify
+                </label>
+                <input
+                  id="signup-totp"
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={6}
+                  className="input font-mono tracking-[0.25em]"
+                  placeholder="123456"
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  required
+                />
+              </div>
             </div>
-            <input
-              id="password"
-              type="password"
-              autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-              className="input"
-              placeholder={mode === 'signin' ? '••••••••' : 'At least 10 characters'}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-          </div>
+          ) : (
+            <>
+              {mode === 'signup' ? (
+                <div>
+                  <label className="label" htmlFor="fullName">
+                    Full name
+                  </label>
+                  <input
+                    id="fullName"
+                    type="text"
+                    className="input"
+                    placeholder="Your name"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                  />
+                </div>
+              ) : null}
+
+              <div>
+                <label className="label" htmlFor="email">
+                  Email
+                </label>
+                <input
+                  id="email"
+                  type="email"
+                  autoComplete="username"
+                  className="input"
+                  placeholder="name@growguide.local"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                />
+              </div>
+
+              {mode === 'forgot' ? (
+                <div>
+                  <label className="label" htmlFor="totp">
+                    6-digit TOTP Code
+                  </label>
+                  <input
+                    id="totp"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    className="input font-mono tracking-[0.25em]"
+                    placeholder="123456"
+                    value={totpCode}
+                    onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    required
+                  />
+                </div>
+              ) : null}
+
+              <div>
+                <div className="flex items-center justify-between">
+                  <label className="label" htmlFor="password">
+                    {mode === 'forgot' ? 'New password' : 'Password'}
+                  </label>
+                  {mode === 'signin' ? (
+                    <button
+                      type="button"
+                      onClick={() => switchMode('forgot')}
+                      className="mb-1.5 text-[11px] font-medium text-foundry-700 hover:underline"
+                    >
+                      Forgot password?
+                    </button>
+                  ) : null}
+                </div>
+                <input
+                  id="password"
+                  type="password"
+                  autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                  className="input"
+                  placeholder={mode === 'signin' ? '••••••••' : 'At least 10 characters'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                />
+              </div>
+            </>
+          )}
 
           {mode === 'signin' ? (
             <label className="flex cursor-pointer items-center gap-2 text-[12px] text-neutral-600">
@@ -311,7 +388,9 @@ export default function Login() {
                 : mode === 'signin'
                   ? 'Sign in'
                   : mode === 'signup'
-                    ? 'Request Account Access'
+                    ? signupTotp
+                      ? 'Verify TOTP Code'
+                      : 'Create Account & Set Up TOTP'
                     : 'Reset Password with TOTP'}
           </button>
 

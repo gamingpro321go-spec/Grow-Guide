@@ -40,6 +40,11 @@ class TotpCodeRequest(BaseModel):
     code: str = Field(min_length=6, max_length=12)
 
 
+class SignupTotpVerifyRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+    code: str = Field(min_length=6, max_length=12)
+
+
 class TotpResetPasswordRequest(BaseModel):
     email: str = Field(min_length=3, max_length=320)
     totp_code: str = Field(min_length=6, max_length=12)
@@ -203,6 +208,9 @@ def signup(
     db.add(user)
     db.flush()
     totp_service.mark_pending_approval(email)
+    secret = totp_service.generate_totp_secret()
+    totp_service.set_user_totp(str(user.id), secret, enabled=False)
+    otpauth_uri = totp_service.provisioning_uri(secret, user.email)
 
     ip, user_agent = client_fingerprint(request)
     audit.record(
@@ -210,7 +218,7 @@ def signup(
         action="auth.signup_requested",
         entity_type="user",
         entity_id=user.id,
-        summary=f"New account requested by {user.email} (awaiting admin approval)",
+        summary=f"New account requested by {user.email} (awaiting admin approval + TOTP setup)",
         ip_address=ip,
         user_agent=user_agent,
     )
@@ -218,7 +226,40 @@ def signup(
     return {
         "status": "pending_approval",
         "email": user.email,
-        "message": "Account created! It is now waiting for administrator approval before you can sign in.",
+        "totp_secret": secret,
+        "otpauth_uri": otpauth_uri,
+        "message": "Account created! Add the TOTP secret below to your authenticator app, then wait for administrator approval.",
+    }
+
+
+@router.post("/signup/verify-totp")
+def signup_verify_totp(
+    payload: SignupTotpVerifyRequest,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Confirm the 6-digit TOTP code right after initial signup."""
+    email = payload.email.strip().lower()
+    user = db.scalar(select(User).where(User.email == email))
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No account found for that email.",
+        )
+    entry = totp_service.get_user_totp(str(user.id))
+    if not entry or not entry.get("secret"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No TOTP secret found for this account.",
+        )
+    if not totp_service.verify_totp(entry["secret"], payload.code):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid 6-digit code. Check your authenticator app and try again.",
+        )
+    totp_service.set_user_totp(str(user.id), entry["secret"], enabled=True)
+    return {
+        "verified": True,
+        "message": "TOTP authenticator verified! Your account is now waiting for administrator approval to sign in.",
     }
 
 

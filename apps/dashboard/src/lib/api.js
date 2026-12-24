@@ -474,6 +474,8 @@ export const api = {
     request(`/users/${id}/password`, { method: 'POST', body: payload }),
   createUser: (payload) => request('/auth/users', { method: 'POST', body: payload }),
   signup: (payload) => request('/auth/signup', { method: 'POST', body: payload }),
+  signupVerifyTotp: (payload) =>
+    request('/auth/signup/verify-totp', { method: 'POST', body: payload }),
   pendingApprovals: () => request('/auth/pending-approvals'),
   approveUser: (id, role = 'viewer') =>
     request(`/auth/users/${id}/approve`, { method: 'POST', body: { role } }),
