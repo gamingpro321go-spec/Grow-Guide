@@ -46,6 +46,13 @@ class Settings(BaseSettings):
     bootstrap_admin_email: str | None = None
     bootstrap_admin_password: str | None = None
 
+    # --- Open Knowledge Mode (Startup / Testing) -------------------------
+    # When true, publicly accessible sources can be extracted, synthesized into
+    # GrowGuide knowledge, and published without blocking on separate licence,
+    # legal-basis, or redistribution flags (unless explicitly RESTRICTED/REJECTED).
+    # Set OPEN_EXTRACTION_MODE=false to re-enable strict enterprise licensing gates.
+    open_extraction_mode: bool = True
+
     # --- Collection safety ----------------------------------------------
     collector_user_agent: str = (
         "GrowGuideFoundryBot/0.1 (+https://github.com/growguide/foundry; "
@@ -99,12 +106,18 @@ class Settings(BaseSettings):
     supabase_signed_url_expiry_seconds: int = Field(default=300, ge=10, le=3600)
 
     # --- AI providers -----------------------------------------------------
-    # Hosted providers remain supported but are not required and are not
-    # configured here. With no key set the platform runs on a local model or
-    # falls back to deterministic retrieval; it never degrades into guessing.
+    # Hosted providers can be configured via env vars or directly from the
+    # dashboard's AI Configuration screen (persisted in storage/ai_config.json).
+    # With no key set, the platform runs on a local Ollama model or falls back
+    # to deterministic extraction/retrieval.
     anthropic_api_key: str | None = None
+    anthropic_model: str = "claude-3-5-sonnet-latest"
     google_api_key: str | None = None
-    default_ai_provider: Literal["ollama", "claude", "gemini", "none"] = "ollama"
+    gemini_model: str = "gemini-3.5-flash"
+    openai_api_key: str | None = None
+    openai_base_url: str = "https://api.openai.com/v1"
+    openai_model: str = "gpt-4o-mini"
+    default_ai_provider: Literal["ollama", "claude", "gemini", "openai", "none"] = "ollama"
 
     # A locally hosted model, which costs nothing to run. Note that a hosted
     # web service cannot reach a developer's localhost, so in production this

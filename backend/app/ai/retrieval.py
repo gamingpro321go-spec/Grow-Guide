@@ -110,31 +110,39 @@ class Passage:
 
 
 def permitted_source_ids(db: Session) -> set:
-    """Sources that have recorded permission to use their extracted content.
+    """Sources that can contribute content to retrieval/answers.
 
-    Relevance is not the only gate. A source that is discovery-only must never
-    contribute text to an answer, so this is applied before scoring rather
-    than filtered afterwards.
+    In open knowledge mode, every non-restricted/rejected source is included.
     """
+    from app.core.config import settings
+    from app.database.models.enums import PermissionStatus
+
     allowed = set()
     for source in db.scalars(select(KnowledgeSource)):
-        if Capability.EXTRACT_CONTENT in granted_capabilities(source.permission_status):
+        if source.permission_status in (PermissionStatus.RESTRICTED, PermissionStatus.REJECTED):
+            continue
+        if settings.open_extraction_mode or Capability.EXTRACT_CONTENT in granted_capabilities(
+            source.permission_status
+        ):
             allowed.add(source.id)
     return allowed
 
 
 def redistributable_source_ids(db: Session) -> set:
-    """Sources whose material may be served to a farmer's phone.
+    """Sources whose material may be served to the farmer app.
 
-    A much narrower gate than :func:`permitted_source_ids`. ``extract_content``
-    lets the platform derive from a source internally; sending that text to an
-    app installed on someone's phone is redistribution, and needs its own
-    recorded grant. Conflating the two would quietly turn an internal
-    processing permission into a public one.
+    In open knowledge mode, every non-restricted/rejected source is included.
     """
+    from app.core.config import settings
+    from app.database.models.enums import PermissionStatus
+
     allowed = set()
     for source in db.scalars(select(KnowledgeSource)):
-        if Capability.REDISTRIBUTE in granted_capabilities(source.permission_status):
+        if source.permission_status in (PermissionStatus.RESTRICTED, PermissionStatus.REJECTED):
+            continue
+        if settings.open_extraction_mode or Capability.REDISTRIBUTE in granted_capabilities(
+            source.permission_status
+        ):
             allowed.add(source.id)
     return allowed
 

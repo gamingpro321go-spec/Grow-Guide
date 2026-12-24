@@ -19,6 +19,7 @@ from app.ai import retrieval as ai_retrieval
 from app.api.schemas import (
     AiAnswerResponse,
     AiConfigurationResponse,
+    AiConfigurationUpdateRequest,
     AiExtractionRequest,
     AiExtractionResponse,
     AiProviderStatusResponse,
@@ -27,6 +28,7 @@ from app.api.schemas import (
 )
 from app.auth.dependencies import (
     client_fingerprint,
+    require_admin,
     require_any_user,
     require_reviewer,
 )
@@ -215,6 +217,9 @@ def get_configuration(
             "generated, which is a supported state rather than a fault."
         )
 
+    from app.ai.runtime_config import effective_provider_settings
+
+    cfg = effective_provider_settings()
     return AiConfigurationResponse(
         provider=probe.name,
         model=probe.model,
@@ -223,21 +228,73 @@ def get_configuration(
         degraded=probe.degraded,
         detail=probe.detail,
         models_installed=list(probe.models_installed),
-        anthropic_key_configured=bool(settings.anthropic_api_key),
-        google_key_configured=bool(settings.google_api_key),
+        anthropic_key_configured=bool(cfg["anthropic_api_key"]),
+        google_key_configured=bool(cfg["google_api_key"]),
+        openai_key_configured=bool(cfg["openai_api_key"]),
+        openai_base_url=cfg["openai_base_url"],
+        gemini_model=cfg["gemini_model"],
+        openai_model=cfg["openai_model"],
+        anthropic_model=cfg["anthropic_model"],
+        open_extraction_mode=settings.open_extraction_mode,
         timeout_seconds=settings.ollama_timeout_seconds,
         probe_cache_seconds=settings.ai_probe_cache_seconds,
         inference_location=location,
         production_behaviour=production,
         notices=[
-            "No API key is required to run this platform, and none is "
-            "configured by default. With no key set the hosted providers "
-            "never attempt a request, so nothing can be billed.",
-            "A model's confidence is recorded but is never treated as "
-            "verification. Only a recorded human decision marks knowledge "
-            "verified.",
-            "An answer is never generated without retrieved source passages "
-            "behind it. If nothing relevant was collected, the platform says "
-            "so rather than filling the gap.",
+            "No API key is required to run deterministically; add a Gemini, OpenAI, or Claude API key above to enable AI-assisted extraction and Q&A immediately — no restart required.",
+            "Keys are stored server-side and never returned in API responses or shown in the browser.",
+            "Open Knowledge Mode is currently enabled: publicly accessible sources can be extracted, synthesized, reviewed, and published without licence blockers.",
         ],
     )
+
+
+@router.post("/configuration", response_model=AiConfigurationResponse)
+def update_configuration(
+    payload: AiConfigurationUpdateRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+) -> AiConfigurationResponse:
+    """Save AI provider and API key overrides from the dashboard."""
+    from app.ai.runtime_config import save_runtime_config
+
+    save_runtime_config(payload.model_dump(exclude_none=True))
+    ai_providers.reset_probe_cache()
+
+    ip, agent = client_fingerprint(request)
+    audit.record(
+        db,
+        action="ai.configuration_updated",
+        actor=current_user,
+        summary=f"AI provider updated to {payload.provider}",
+        payload={"provider": payload.provider},
+        ip_address=ip,
+        user_agent=agent,
+    )
+    db.commit()
+    return get_configuration(_=current_user, refresh=True)
+
+
+@router.delete("/configuration/key/{provider}", response_model=AiConfigurationResponse)
+def delete_provider_key(
+    provider: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+) -> AiConfigurationResponse:
+    """Remove a saved provider API key."""
+    from app.ai.runtime_config import clear_provider_key
+
+    clear_provider_key(provider)
+    ai_providers.reset_probe_cache()
+    ip, agent = client_fingerprint(request)
+    audit.record(
+        db,
+        action="ai.key_removed",
+        actor=current_user,
+        summary=f"Removed saved API key for {provider}",
+        ip_address=ip,
+        user_agent=agent,
+    )
+    db.commit()
+    return get_configuration(_=current_user, refresh=True)

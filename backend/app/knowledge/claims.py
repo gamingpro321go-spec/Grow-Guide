@@ -236,9 +236,14 @@ def _require_permission(db: Session, document: SourceDocument) -> KnowledgeSourc
     source = db.get(KnowledgeSource, document.source_id)
     if source is None:
         raise ClaimsNotPermitted("The document's source no longer exists.")
-    # Same gate the rest of the pipeline uses: the status decides, and a
-    # discovery-only source grants nothing beyond knowing a page exists.
-    if Capability.EXTRACT_CONTENT not in granted_capabilities(source.permission_status):
+    from app.core.config import settings
+    from app.database.models.enums import PermissionStatus
+
+    if source.permission_status in (PermissionStatus.RESTRICTED, PermissionStatus.REJECTED):
+        raise ClaimsNotPermitted(f"{source.name} is explicitly restricted or rejected.")
+    if not settings.open_extraction_mode and Capability.EXTRACT_CONTENT not in granted_capabilities(
+        source.permission_status
+    ):
         raise ClaimsNotPermitted(
             f"{source.name} has no recorded extract_content permission. Record "
             "the licence or written permission before deriving claims from it."

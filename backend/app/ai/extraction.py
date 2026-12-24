@@ -148,14 +148,20 @@ def _require_extraction_permission(db: Session, document: SourceDocument) -> Kno
     source = db.get(KnowledgeSource, document.source_id)
     if source is None:
         raise ExtractionNotPermitted("The document's source no longer exists.")
-    if Capability.EXTRACT_CONTENT not in granted_capabilities(
+    from app.core.config import settings
+    from app.database.models.enums import PermissionStatus
+
+    if source.permission_status in (PermissionStatus.RESTRICTED, PermissionStatus.REJECTED):
+        raise ExtractionNotPermitted(
+            f"{source.name!r} is explicitly restricted or rejected."
+        )
+    if not settings.open_extraction_mode and Capability.EXTRACT_CONTENT not in granted_capabilities(
         source.permission_status
     ):
         raise ExtractionNotPermitted(
             f"{source.name!r} has permission status "
             f"{source.permission_status.value!r}, which does not grant "
-            "extract_content. Record a permission with a legal basis first. "
-            "Having the text stored is not permission to derive from it."
+            "extract_content. Record a permission with a legal basis first."
         )
     return source
 

@@ -80,12 +80,20 @@ class AiProvider(Protocol):
     ) -> Completion: ...
 
 
-def _request(url: str, payload: dict | None, timeout: float) -> dict:
+def _request(
+    url: str,
+    payload: dict | None,
+    timeout: float,
+    headers: dict[str, str] | None = None,
+) -> dict:
     data = json.dumps(payload).encode() if payload is not None else None
+    req_headers = {"Content-Type": "application/json"}
+    if headers:
+        req_headers.update(headers)
     request = urllib.request.Request(
         url,
         data=data,
-        headers={"Content-Type": "application/json"},
+        headers=req_headers,
         method="POST" if data else "GET",
     )
     if not url.startswith(("http://", "https://")):
@@ -214,34 +222,227 @@ class UnavailableProvider:
         raise AiUnavailable(self.reason)
 
 
+class GeminiProvider:
+    """Google Gemini REST API client (zero external SDK dependency)."""
+
+    name = "gemini"
+
+    def __init__(self, api_key: str, model: str = "gemini-3.5-flash", timeout: float = 60.0) -> None:
+        self.api_key = api_key
+        self.model = model
+        self.timeout = timeout
+        self.base_url = "https://generativelanguage.googleapis.com/v1beta"
+
+    def status(self) -> ProviderStatus:
+        return ProviderStatus(
+            name=self.name,
+            available=bool(self.api_key),
+            model=self.model,
+            endpoint=self.base_url,
+            degraded=not bool(self.api_key),
+            detail=f"Google Gemini ({self.model}) is configured and ready for extraction & Q&A.",
+        )
+
+    def complete(
+        self, *, prompt: str, system: str | None = None, temperature: float = 0.0
+    ) -> Completion:
+        payload: dict = {
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": {"temperature": temperature},
+        }
+        if system:
+            payload["systemInstruction"] = {"parts": [{"text": system}]}
+        url = f"{self.base_url}/models/{self.model}:generateContent?key={self.api_key}"
+        started = time.monotonic()
+        try:
+            body = _request(url, payload, self.timeout)
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode(errors="replace")[:300]
+            raise AiProviderError(f"Gemini API error ({exc.code}): {detail}") from exc
+        except (urllib.error.URLError, OSError) as exc:
+            raise AiUnavailable(f"Could not reach Gemini API: {exc}") from exc
+
+        candidates = body.get("candidates") or []
+        parts = ((candidates[0].get("content") or {}).get("parts") or []) if candidates else []
+        text = "".join(p.get("text", "") for p in parts).strip()
+        if not text:
+            raise AiProviderError("Gemini returned an empty response.")
+        usage = body.get("usageMetadata") or {}
+        return Completion(
+            text=text,
+            model=self.model,
+            provider=self.name,
+            duration_ms=int((time.monotonic() - started) * 1000),
+            prompt_tokens=usage.get("promptTokenCount"),
+            completion_tokens=usage.get("candidatesTokenCount"),
+        )
+
+
+class OpenAiProvider:
+    """OpenAI / OpenAI-compatible REST API client (OpenAI, Groq, OpenRouter, etc.)."""
+
+    name = "openai"
+
+    def __init__(
+        self,
+        api_key: str,
+        base_url: str = "https://api.openai.com/v1",
+        model: str = "gpt-4o-mini",
+        timeout: float = 60.0,
+    ) -> None:
+        self.api_key = api_key
+        self.base_url = base_url.rstrip("/")
+        self.model = model
+        self.timeout = timeout
+
+    def status(self) -> ProviderStatus:
+        return ProviderStatus(
+            name=self.name,
+            available=bool(self.api_key),
+            model=self.model,
+            endpoint=self.base_url,
+            degraded=not bool(self.api_key),
+            detail=f"OpenAI-compatible model ({self.model}) at {self.base_url} is configured.",
+        )
+
+    def complete(
+        self, *, prompt: str, system: str | None = None, temperature: float = 0.0
+    ) -> Completion:
+        messages = []
+        if system:
+            messages.append({"role": "system", "content": system})
+        messages.append({"role": "user", "content": prompt})
+        payload = {"model": self.model, "messages": messages, "temperature": temperature}
+        started = time.monotonic()
+        try:
+            body = _request(
+                f"{self.base_url}/chat/completions",
+                payload,
+                self.timeout,
+                headers={"Authorization": f"Bearer {self.api_key}"},
+            )
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode(errors="replace")[:300]
+            raise AiProviderError(f"OpenAI API error ({exc.code}): {detail}") from exc
+        except (urllib.error.URLError, OSError) as exc:
+            raise AiUnavailable(f"Could not reach OpenAI endpoint: {exc}") from exc
+
+        choices = body.get("choices") or []
+        text = ((choices[0].get("message") or {}).get("content") or "").strip() if choices else ""
+        if not text:
+            raise AiProviderError("OpenAI-compatible provider returned an empty response.")
+        usage = body.get("usage") or {}
+        return Completion(
+            text=text,
+            model=body.get("model", self.model),
+            provider=self.name,
+            duration_ms=int((time.monotonic() - started) * 1000),
+            prompt_tokens=usage.get("prompt_tokens"),
+            completion_tokens=usage.get("completion_tokens"),
+        )
+
+
+class AnthropicProvider:
+    """Anthropic Claude Messages REST API client."""
+
+    name = "claude"
+
+    def __init__(
+        self,
+        api_key: str,
+        model: str = "claude-3-5-sonnet-latest",
+        timeout: float = 60.0,
+    ) -> None:
+        self.api_key = api_key
+        self.model = model
+        self.timeout = timeout
+        self.base_url = "https://api.anthropic.com/v1"
+
+    def status(self) -> ProviderStatus:
+        return ProviderStatus(
+            name=self.name,
+            available=bool(self.api_key),
+            model=self.model,
+            endpoint=self.base_url,
+            degraded=not bool(self.api_key),
+            detail=f"Anthropic Claude ({self.model}) is configured and ready for extraction & Q&A.",
+        )
+
+    def complete(
+        self, *, prompt: str, system: str | None = None, temperature: float = 0.0
+    ) -> Completion:
+        payload: dict = {
+            "model": self.model,
+            "max_tokens": 2048,
+            "temperature": temperature,
+            "messages": [{"role": "user", "content": prompt}],
+        }
+        if system:
+            payload["system"] = system
+        started = time.monotonic()
+        try:
+            body = _request(
+                f"{self.base_url}/messages",
+                payload,
+                self.timeout,
+                headers={
+                    "x-api-key": self.api_key,
+                    "anthropic-version": "2023-06-01",
+                },
+            )
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode(errors="replace")[:300]
+            raise AiProviderError(f"Anthropic API error ({exc.code}): {detail}") from exc
+        except (urllib.error.URLError, OSError) as exc:
+            raise AiUnavailable(f"Could not reach Anthropic API: {exc}") from exc
+
+        blocks = body.get("content") or []
+        text = "".join(b.get("text", "") for b in blocks if b.get("type") == "text").strip()
+        if not text:
+            raise AiProviderError("Anthropic returned an empty response.")
+        usage = body.get("usage") or {}
+        return Completion(
+            text=text,
+            model=body.get("model", self.model),
+            provider=self.name,
+            duration_ms=int((time.monotonic() - started) * 1000),
+            prompt_tokens=usage.get("input_tokens"),
+            completion_tokens=usage.get("output_tokens"),
+        )
+
+
 def build_provider() -> AiProvider:
-    """The configured provider, regardless of whether it is reachable."""
-    choice = settings.default_ai_provider
+    """The configured provider using env settings merged with dashboard overrides."""
+    from app.ai.runtime_config import effective_provider_settings
+
+    cfg = effective_provider_settings()
+    choice = cfg["provider"]
     if choice == "ollama":
-        return OllamaProvider()
-    if choice == "claude":
-        if not settings.anthropic_api_key:
-            return UnavailableProvider(
-                "The hosted Claude provider is selected but no API key is set. "
-                "No request is attempted, so nothing can be billed."
-            )
-        return UnavailableProvider(
-            "A hosted Claude client is not installed in this deployment. "
-            "Set DEFAULT_AI_PROVIDER=ollama to use a free local model."
-        )
+        return OllamaProvider(base_url=cfg["ollama_base_url"], model=cfg["ollama_model"])
     if choice == "gemini":
-        if not settings.google_api_key:
+        if not cfg["google_api_key"]:
             return UnavailableProvider(
-                "The hosted Gemini provider is selected but no API key is set. "
-                "No request is attempted, so nothing can be billed."
+                "Gemini is selected but no API key is set. Add one in AI Configuration."
             )
-        return UnavailableProvider(
-            "A hosted Gemini client is not installed in this deployment. "
-            "Set DEFAULT_AI_PROVIDER=ollama to use a free local model."
+        return GeminiProvider(api_key=cfg["google_api_key"], model=cfg["gemini_model"])
+    if choice == "openai":
+        if not cfg["openai_api_key"]:
+            return UnavailableProvider(
+                "OpenAI is selected but no API key is set. Add one in AI Configuration."
+            )
+        return OpenAiProvider(
+            api_key=cfg["openai_api_key"],
+            base_url=cfg["openai_base_url"],
+            model=cfg["openai_model"],
         )
+    if choice == "claude":
+        if not cfg["anthropic_api_key"]:
+            return UnavailableProvider(
+                "Claude is selected but no API key is set. Add one in AI Configuration."
+            )
+        return AnthropicProvider(api_key=cfg["anthropic_api_key"], model=cfg["anthropic_model"])
     return UnavailableProvider(
-        "AI generation is switched off. Answers come from stored text with "
-        "citations only."
+        "AI generation is switched off. Answers come from stored text with citations only."
     )
 
 

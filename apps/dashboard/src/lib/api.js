@@ -367,6 +367,8 @@ export const api = {
     request(`/documents/${id}/reprocess`, { method: 'POST' }),
   reviewDocument: (id, payload) =>
     request(`/documents/${id}/review`, { method: 'POST', body: payload }),
+  approveAndPublishDocument: (id, payload = { approved: true, notes: null }) =>
+    request(`/documents/${id}/approve-and-publish`, { method: 'POST', body: payload }),
 
   // --- Taxonomy ----------------------------------------------------------
   species: (params = {}) =>
@@ -464,6 +466,10 @@ export const api = {
   languageCoverage: () => request('/languages/coverage'),
   aiConfiguration: (params = {}) =>
     request(`/ai/configuration?${new URLSearchParams(params)}`),
+  saveAiConfiguration: (payload) =>
+    request('/ai/configuration', { method: 'POST', body: payload }),
+  deleteAiKey: (provider) =>
+    request(`/ai/configuration/key/${provider}`, { method: 'DELETE' }),
 
   packages: () => request('/packages'),
 

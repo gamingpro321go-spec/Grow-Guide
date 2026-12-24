@@ -1994,9 +1994,30 @@ class AiConfigurationResponse(BaseModel):
     # Booleans only. A configured key is reported as present, never echoed.
     anthropic_key_configured: bool = False
     google_key_configured: bool = False
+    openai_key_configured: bool = False
+    openai_base_url: str | None = None
+    gemini_model: str | None = None
+    openai_model: str | None = None
+    anthropic_model: str | None = None
+    open_extraction_mode: bool = True
     timeout_seconds: float
     probe_cache_seconds: float
     # Where inference actually happens, which is the fact most easily misread.
     inference_location: str
     production_behaviour: str
     notices: list[str] = Field(default_factory=list)
+
+
+class AiConfigurationUpdateRequest(BaseModel):
+    """Save AI provider & API key from the dashboard (persisted server-side)."""
+
+    provider: str = Field(pattern="^(gemini|openai|claude|ollama|none)$")
+    google_api_key: str | None = None
+    gemini_model: str | None = None
+    openai_api_key: str | None = None
+    openai_base_url: str | None = None
+    openai_model: str | None = None
+    anthropic_api_key: str | None = None
+    anthropic_model: str | None = None
+    ollama_base_url: str | None = None
+    ollama_model: str | None = None

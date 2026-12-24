@@ -49,9 +49,11 @@ function ReviewPanel({ documentId, onDone }) {
   const [notes, setNotes] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+  const [publishedInfo, setPublishedInfo] = useState(null)
 
   async function submit(approved) {
     setError(null)
+    setPublishedInfo(null)
     setBusy(true)
     try {
       await api.reviewDocument(documentId, { approved, notes: notes || null })
@@ -64,16 +66,56 @@ function ReviewPanel({ documentId, onDone }) {
     }
   }
 
+  async function approveAndPublish() {
+    setError(null)
+    setPublishedInfo(null)
+    setBusy(true)
+    try {
+      const res = await api.approveAndPublishDocument(documentId, {
+        approved: true,
+        notes: notes || null,
+      })
+      setPublishedInfo(res)
+      setNotes('')
+      onDone()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function runAiExtract() {
+    setError(null)
+    setPublishedInfo(null)
+    setBusy(true)
+    try {
+      const res = await api.aiExtractDocument(documentId, {
+        use_model: true,
+        write: true,
+        max_model_sections: 6,
+      })
+      setPublishedInfo({
+        extracted_summary: `Extracted ${res.candidates?.length || 0} candidate(s) (wrote ${res.written_entities || 0} entities, ${res.written_relationships || 0} relationships).`,
+      })
+      onDone()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
     <div className="space-y-3 p-5">
       <p className="text-sm text-neutral-600">
-        Check the extracted sections against the original source before approving. Approval is
-        what makes this document eligible to become published knowledge.
+        Check the extracted text, optionally run AI extraction to build structured knowledge, then
+        approve — or use <strong>Approve &amp; Publish Online</strong> to put it live immediately.
       </p>
       <textarea
         rows="3"
         className="input"
-        placeholder="Review notes — what you checked, and anything the extractor got wrong."
+        placeholder="Review notes (optional)"
         value={notes}
         onChange={(e) => setNotes(e.target.value)}
       />
@@ -82,9 +124,25 @@ function ReviewPanel({ documentId, onDone }) {
           {error}
         </div>
       ) : null}
-      <div className="flex gap-3">
-        <button type="button" className="btn-primary" disabled={busy} onClick={() => submit(true)}>
-          {busy ? 'Saving' : 'Approve extraction'}
+      {publishedInfo?.extracted_summary ? (
+        <div className="rounded-lg border border-foundry-200 bg-foundry-50 px-3 py-2 text-sm text-foundry-800">
+          {publishedInfo.extracted_summary}
+        </div>
+      ) : null}
+      {publishedInfo?.package_key ? (
+        <div className="rounded-lg border border-foundry-200 bg-foundry-50 px-3 py-2 text-sm text-foundry-800">
+          Published live as <strong>{publishedInfo.package_key}@{publishedInfo.version}</strong> ({publishedInfo.record_count} documents, {publishedInfo.claim_count} claims).
+        </div>
+      ) : null}
+      <div className="flex flex-wrap gap-3">
+        <button type="button" className="btn-primary" disabled={busy} onClick={approveAndPublish}>
+          {busy ? 'Working…' : 'Approve & Publish Online'}
+        </button>
+        <button type="button" className="btn-secondary" disabled={busy} onClick={() => submit(true)}>
+          Approve only
+        </button>
+        <button type="button" className="btn-secondary" disabled={busy} onClick={runAiExtract}>
+          AI Extract Knowledge
         </button>
         <button
           type="button"

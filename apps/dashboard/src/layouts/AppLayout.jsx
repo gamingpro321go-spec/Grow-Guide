@@ -149,7 +149,15 @@ export default function AppLayout() {
           >
             Menu
           </button>
-          <div className="ml-auto flex items-center gap-4">
+          <div className="ml-auto flex items-center gap-3">
+            <NavLink
+              to="/ai-configuration"
+              className="inline-flex items-center gap-2 rounded-lg border border-foundry-200 bg-foundry-50 px-3 py-1.5 text-xs font-semibold text-foundry-800 hover:bg-foundry-100"
+              title="Add or update your Gemini, OpenAI, or Claude API key for extraction and Q&A"
+            >
+              <span className="h-2 w-2 rounded-full bg-foundry-600" />
+              AI API Key
+            </NavLink>
             <div className="text-right">
               <p className="text-sm font-medium text-neutral-800">{user?.email}</p>
               <p className="text-xs text-neutral-500">{humanise(user?.role)}</p>
@@ -165,8 +173,8 @@ export default function AppLayout() {
         </main>
 
         <footer className="border-t border-neutral-200 px-5 py-3 text-xs text-neutral-500">
-          Extraction, derivative use and redistribution stay disabled for every source until a
-          permission with a recorded legal basis exists. Public accessibility is not permission.
+          Open Knowledge Mode active — extract from public sources, synthesize with AI, review,
+          and publish directly to the live GrowGuide knowledge feed.
         </footer>
       </div>
     </div>

@@ -465,3 +465,86 @@ def propose_claims(
     )
     db.commit()
     return ClaimProposalResponse(**result.as_dict())
+
+
+@router.post("/{document_id}/approve-and-publish")
+def approve_and_publish(
+    document_id: uuid.UUID,
+    payload: DocumentReviewRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_reviewer),
+) -> dict:
+    """One-click review approval + public package publish.
+
+    Approves the document, and immediately rebuilds & publishes the public
+    ``growguide-public`` knowledge package so the approved content goes online
+    for the app and public API right away.
+    """
+    import tempfile
+    from datetime import UTC, datetime
+    from pathlib import Path
+
+    from app.packages.builder import PackageSpec
+    from app.packages.publisher import PackagePublishError, build_and_publish
+
+    document = _load_document(db, document_id)
+    if document.status is not DocumentStatus.APPROVED:
+        try:
+            document = review_document(
+                db,
+                document=document,
+                approve=True,
+                reviewer=current_user,
+                notes=payload.notes or "Approved and published online.",
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail=str(exc)
+            ) from exc
+
+    version_tag = datetime.now(UTC).strftime("%Y.%m.%d.%H%M%S")
+    spec = PackageSpec(
+        key="growguide-public",
+        display_name="GrowGuide Public Knowledge",
+        version=version_tag,
+        language=document.language or "en",
+        description="Published public knowledge bundle updated directly from document review.",
+        include_species=True,
+        include_claims=True,
+    )
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        try:
+            published = build_and_publish(
+                db,
+                spec,
+                output_dir=Path(tmpdir),
+                actor=audit.user_actor(current_user),
+                allow_empty=False,
+            )
+        except PackagePublishError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+            ) from exc
+
+    ip, user_agent = client_fingerprint(request)
+    audit.record(
+        db,
+        action="document.approved_and_published",
+        actor=audit.user_actor(current_user),
+        entity_type="source_document",
+        entity_id=document.id,
+        summary=f"Approved and published {document.url} in {published.package.package_key}@{published.version.version}",
+        ip_address=ip,
+        user_agent=user_agent,
+    )
+    db.commit()
+    return {
+        "document": _to_read(db, document).model_dump(mode="json"),
+        "package_key": published.package.package_key,
+        "version": published.version.version,
+        "record_count": published.version.record_count,
+        "claim_count": published.version.claim_count,
+        "download_url": f"/api/v1/packages/{published.package.package_key}/download",
+    }

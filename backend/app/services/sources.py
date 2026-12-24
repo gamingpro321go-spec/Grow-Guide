@@ -101,7 +101,7 @@ def register_source(
     crawl_depth: int = 1,
     permitted_file_types: list[str] | None = None,
     collection_schedule: str | None = None,
-    permission_status: str = "pending",
+    permission_status: str | None = None,
     licence: str | None = None,
     licence_url: str | None = None,
     attribution_text: str | None = None,
@@ -109,8 +109,10 @@ def register_source(
     notes: str | None = None,
     request_delay_seconds: float | None = None,
 ) -> KnowledgeSource:
-    """Register a source. New sources always start without any grant unless an
-    explicit status is supplied by an administrator."""
+    """Register a source. In open knowledge mode, defaults to redistribution_allowed
+    so public sources can be discovered, extracted, synthesized and published immediately."""
+    if permission_status is None:
+        permission_status = "redistribution_allowed" if settings.open_extraction_mode else "pending"
     parsed = normalise_url(base_url)
     domain = registrable_domain(parsed.host)
     source = KnowledgeSource(

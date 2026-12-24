@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import date
 from enum import Enum
 
+from app.core.config import settings
 from app.database.models.enums import PermissionStatus
 
 
@@ -98,23 +99,30 @@ def evaluate(
     has_recorded_basis: bool = True,
     image_level_grant: bool = False,
     today: date | None = None,
+    open_mode: bool | None = None,
 ) -> PermissionDecision:
     """Decide whether ``capability`` is permitted for a source.
 
-    Args:
-        status: The source's current recorded permission status.
-        capability: The operation being attempted.
-        expires_on: Expiry of the grant, if any. Expired grants grant nothing.
-        has_recorded_basis: Whether the grant records WHY it exists. A grant
-            with no legal basis is treated as ungranted -- this stops a status
-            being flipped in the UI from standing in for actual permission.
-        image_level_grant: Whether an explicit image-level permission exists.
+    When ``open_mode`` is enabled (defaulting to ``settings.open_extraction_mode``),
+    public sources are allowed for discovery, extraction, derivative knowledge
+    synthesis, redistribution, and image handling without requiring separate
+    legal-basis or licence grants—unless the source is explicitly marked
+    ``RESTRICTED`` or ``REJECTED``.
     """
     today = today or date.today()
+    effective_open = settings.open_extraction_mode if open_mode is None else open_mode
 
     if status in (PermissionStatus.RESTRICTED, PermissionStatus.REJECTED):
         return PermissionDecision(
             False, capability, status, "The source is restricted or rejected."
+        )
+
+    if effective_open:
+        return PermissionDecision(
+            True,
+            capability,
+            status,
+            "Allowed in open knowledge mode.",
         )
 
     if capability is not Capability.DISCOVER_METADATA and not has_recorded_basis:
