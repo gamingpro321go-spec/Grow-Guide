@@ -3,6 +3,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { ApiError, FailureKind, api, apiBaseUrl, awaitApiReady } from '../lib/api.js'
 import { useAuth } from '../lib/auth.jsx'
 import { Spinner } from '../components/States.jsx'
+import { FullPageLoader } from '../components/PageStates.jsx'
 
 export default function Login() {
   const { user, login, loading } = useAuth()
@@ -23,13 +24,7 @@ export default function Login() {
   const [signupTotp, setSignupTotp] = useState(null)
   const [copied, setCopied] = useState(false)
 
-  if (loading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center">
-        <Spinner className="h-5 w-5 text-foundry-600" />
-      </div>
-    )
-  }
+  if (loading) return <FullPageLoader label="Opening the gate" />
   if (user) return <Navigate to={location.state?.from || '/'} replace />
 
   function switchMode(next) {
@@ -128,14 +123,26 @@ export default function Login() {
 
   return (
     <div className="relative flex min-h-screen items-center justify-center overflow-hidden px-4 py-10">
-      {/* Ambient Apple-style floating orbs */}
-      <div className="pointer-events-none absolute left-[12%] top-[14%] h-64 w-64 animate-float rounded-full bg-foundry-300/30 blur-3xl" />
+      {/* The farm at the gate: sky, low sun, fields running to the horizon. */}
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-sky-50 via-foundry-50/60 to-soil-50" />
+      <div className="pointer-events-none absolute -left-10 top-[8%] h-56 w-56 animate-float rounded-full bg-harvest-200/45 blur-3xl" />
       <div
-        className="pointer-events-none absolute bottom-[12%] right-[14%] h-72 w-72 animate-float rounded-full bg-sky-300/25 blur-3xl"
+        className="pointer-events-none absolute bottom-[22%] right-[10%] h-72 w-72 animate-float rounded-full bg-foundry-300/25 blur-3xl"
         style={{ animationDelay: '-4s' }}
       />
+      <svg
+        viewBox="0 0 1200 240"
+        preserveAspectRatio="none"
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-56 w-full sm:h-72"
+        role="presentation"
+        aria-hidden="true"
+      >
+        <path d="M0 96 Q 200 48 420 86 T 820 72 T 1200 104 V240 H0 Z" fill="#b7e0c5" fillOpacity="0.55" />
+        <path d="M0 132 Q 260 96 540 126 T 1000 118 T 1200 140 V240 H0 Z" fill="#86c89e" fillOpacity="0.5" />
+        <path d="M0 168 Q 300 142 620 164 T 1200 158 V240 H0 Z" fill="#53aa74" fillOpacity="0.38" />
+      </svg>
 
-      <div className="relative w-full max-w-[405px] animate-fade-up">
+      <div className="relative z-10 w-full max-w-[405px] animate-fade-up">
         <div className="mb-5 text-center">
           <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-foundry-400 to-foundry-700 text-white shadow-glow">
             <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.9">
@@ -155,7 +162,7 @@ export default function Login() {
         >
           {/* Apple segmented control */}
           {mode !== 'forgot' ? (
-            <div className="grid grid-cols-2 rounded-xl bg-black/[0.05] p-1">
+            <div className="grid grid-cols-2 rounded-xl bg-soil-900/5 p-1">
               <button
                 type="button"
                 onClick={() => switchMode('signin')}
@@ -402,6 +409,7 @@ export default function Login() {
           </div>
         </form>
       </div>
+
     </div>
   )
 }

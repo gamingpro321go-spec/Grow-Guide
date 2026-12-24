@@ -2,6 +2,16 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ===========================================================================
+   GrowGuide Foundry -- the farm theme.
+
+   Every surface in the studio is a layer of a field: open sky at the top of
+   the page, the crop canopy through the middle, tilled soil at the bottom.
+   Waiting states are an earthworm working its way through that soil, and the
+   error pages are things that go wrong on a farm: a fallow plot, a scarecrow
+   at a fork in the path, a storm over the field.
+   =========================================================================== */
+
 @layer base {
   html {
     -webkit-font-smoothing: antialiased;
@@ -11,15 +21,20 @@
 
   body {
     @apply text-neutral-900 selection:bg-foundry-200 selection:text-foundry-950;
-    background-color: #f4f6f5;
+    background-color: #f5f7f2;
     background-image:
-      radial-gradient(at 8% 0%, rgba(134, 200, 158, 0.16) 0px, transparent 42%),
-      radial-gradient(at 92% 4%, rgba(125, 195, 212, 0.12) 0px, transparent 38%),
-      radial-gradient(at 50% 100%, rgba(218, 240, 225, 0.22) 0px, transparent 45%);
+      /* morning sun over the eastern field */
+      radial-gradient(at 12% -4%, rgba(237, 192, 98, 0.18) 0px, transparent 40%),
+      /* open sky */
+      radial-gradient(at 78% 0%, rgba(125, 195, 212, 0.14) 0px, transparent 42%),
+      /* the green of the standing crop */
+      radial-gradient(at 50% 42%, rgba(134, 200, 158, 0.14) 0px, transparent 55%),
+      /* turned earth along the bottom headland */
+      linear-gradient(to top, rgba(160, 113, 74, 0.13) 0px, transparent 220px);
     background-attachment: fixed;
   }
 
-  /* Sleek macOS-style scrollbars */
+  /* Scrollbars as narrow furrows in the earth. */
   ::-webkit-scrollbar {
     width: 7px;
     height: 7px;
@@ -28,17 +43,124 @@
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: rgba(20, 30, 24, 0.14);
+    background: rgba(111, 72, 51, 0.22);
     border-radius: 999px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: rgba(20, 30, 24, 0.26);
+    background: rgba(111, 72, 51, 0.38);
   }
 }
 
+/* ---------------------------------------------------------------------------
+   The earthworm.
+
+   Each worm is one wavy burrow path drawn five times over. Every copy carries
+   the same 300-unit pathLength, so a dash pattern is measured in the same
+   units no matter how wide the SVG is, and every copy slides its dash by the
+   same amount per second. The result is one body crawling head-first along the
+   tunnel: the trail lags behind it, the saddle rides a third of the way down,
+   and the blunt head leads. Offsets below are all relative to the body window
+   [s, s+60], where s is the negated body dash offset.
+   --------------------------------------------------------------------------- */
+
+@keyframes wormTrail {
+  from { stroke-dashoffset: 370; }
+  to   { stroke-dashoffset: 70; }
+}
+@keyframes wormBody {
+  from { stroke-dashoffset: 300; }
+  to   { stroke-dashoffset: 0; }
+}
+@keyframes wormBand {
+  from { stroke-dashoffset: 266; }
+  to   { stroke-dashoffset: -34; }
+}
+@keyframes wormHead {
+  from { stroke-dashoffset: 248; }
+  to   { stroke-dashoffset: -52; }
+}
+@keyframes wormSegments {
+  from { stroke-dashoffset: 300; }
+  to   { stroke-dashoffset: 0; }
+}
+
 @layer components {
+  .worm-trail,
+  .worm-body,
+  .worm-band,
+  .worm-head,
+  .worm-segments {
+    animation-duration: var(--worm-duration, 2.8s);
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
+    animation-delay: var(--worm-delay, 0s);
+  }
+  .worm-trail {
+    stroke-dasharray: 130 170;
+    animation-name: wormTrail;
+  }
+  .worm-body {
+    stroke-dasharray: 60 240;
+    animation-name: wormBody;
+  }
+  .worm-band {
+    stroke-dasharray: 7 293;
+    animation-name: wormBand;
+  }
+  .worm-head {
+    stroke-dasharray: 8 292;
+    animation-name: wormHead;
+  }
+  .worm-segments {
+    stroke-dasharray: 2.4 4.6;
+    animation-name: wormSegments;
+  }
+
+  /* -------------------------------------------------------------------------
+     Ground, surfaces and chrome
+     ------------------------------------------------------------------------- */
+
+  /* A cross-section of topsoil: dark below, crumbly and lighter at the surface. */
+  .soil-band {
+    background-image: linear-gradient(
+      to bottom,
+      #8a5c3d 0%,
+      #6f4833 38%,
+      #573a2b 72%,
+      #3f2b20 100%
+    );
+  }
+  /* Fine grain, so a large patch of earth never looks like flat paint. */
+  .soil-grain {
+    background-image:
+      repeating-linear-gradient(
+        38deg,
+        rgba(255, 255, 255, 0.035) 0px,
+        rgba(255, 255, 255, 0.035) 1px,
+        transparent 1px,
+        transparent 4px
+      ),
+      repeating-linear-gradient(
+        -24deg,
+        rgba(39, 26, 20, 0.07) 0px,
+        rgba(39, 26, 20, 0.07) 1px,
+        transparent 1px,
+        transparent 6px
+      );
+  }
+  /* Ploughed rows running across the page. */
+  .field-rows {
+    background-image: repeating-linear-gradient(
+      to right,
+      rgba(111, 72, 51, 0.09) 0px,
+      rgba(111, 72, 51, 0.09) 2px,
+      transparent 2px,
+      transparent 22px
+    );
+  }
+
   .card {
-    @apply rounded-2xl border border-black/[0.06] bg-white/85 backdrop-blur-xl shadow-apple
+    @apply rounded-2xl border border-soil-900/5 bg-white/85 backdrop-blur-xl shadow-apple
            transition-all duration-200 ease-spring;
   }
   .card-interactive {
@@ -64,25 +186,30 @@
            hover:from-foundry-400 hover:to-foundry-600;
   }
   .btn-secondary {
-    @apply btn border border-black/[0.08] bg-white/90 text-neutral-800 shadow-apple-pill
-           hover:bg-white hover:border-black/[0.14];
+    @apply btn border border-soil-900/10 bg-white/90 text-neutral-800 shadow-apple-pill
+           hover:bg-white hover:border-soil-700/20;
   }
   .btn-ghost {
-    @apply btn text-neutral-600 hover:bg-black/[0.05] hover:text-neutral-900;
+    @apply btn text-neutral-600 hover:bg-soil-900/5 hover:text-neutral-900;
+  }
+  /* For the earth-coloured pages: 404, errors, the boot screen. */
+  .btn-soil {
+    @apply btn border border-soil-200 bg-soil-50 text-soil-800 shadow-apple-pill
+           hover:bg-white hover:border-soil-300;
   }
 
   .label {
     @apply mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.06em] text-neutral-500;
   }
   .input {
-    @apply w-full rounded-xl border border-black/[0.1] bg-white/90 px-3 py-2 text-[13px]
-           text-neutral-900 placeholder-neutral-400 shadow-inner shadow-black/[0.02]
+    @apply w-full rounded-xl border border-soil-900/10 bg-white/90 px-3 py-2 text-[13px]
+           text-neutral-900 placeholder-neutral-400 shadow-inner shadow-soil-950/5
            transition-all duration-150 focus:border-foundry-500 focus:bg-white
            focus:outline-none focus:ring-4 focus:ring-foundry-500/15;
   }
   .chip {
     @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px]
-           font-medium tracking-[-0.01em] ring-1 ring-inset ring-black/[0.05];
+           font-medium tracking-[-0.01em] ring-1 ring-inset ring-soil-950/5;
   }
   .th {
     @apply whitespace-nowrap px-4 py-2.5 text-left text-[11px] font-semibold
@@ -92,18 +219,40 @@
     @apply px-4 py-3 text-[13px] text-neutral-700 align-top;
   }
 
+  /* Placeholder rows read as unplanted furrows waiting to be filled, with a
+     band of light crossing them the way sun crosses a worked field. */
   .skeleton {
-    background: linear-gradient(
+    background-color: rgba(240, 230, 218, 0.7);
+    background-image: linear-gradient(
       90deg,
-      rgba(229, 233, 230, 0.55) 25%,
-      rgba(244, 246, 245, 0.95) 50%,
-      rgba(229, 233, 230, 0.55) 75%
+      rgba(224, 203, 179, 0.5) 25%,
+      rgba(250, 246, 241, 0.95) 50%,
+      rgba(224, 203, 179, 0.5) 75%
     );
     background-size: 200% 100%;
-    @apply animate-shimmer rounded-xl;
+    box-shadow: inset 0 1px 2px rgba(39, 26, 20, 0.07);
+    @apply animate-shimmer rounded-lg;
   }
 
   .page-enter {
     @apply animate-fade-up;
+  }
+}
+
+/* Anyone who asked for less motion gets a still worm resting in its burrow. */
+@media (prefers-reduced-motion: reduce) {
+  .worm-trail,
+  .worm-body,
+  .worm-band,
+  .worm-head,
+  .worm-segments,
+  .animate-sway,
+  .animate-sway-slow,
+  .animate-crumb,
+  .animate-drift,
+  .animate-float,
+  .animate-shimmer,
+  .animate-pulse-soft {
+    animation: none !important;
   }
 }

@@ -1,7 +1,8 @@
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import AppLayout from './layouts/AppLayout.jsx'
 import { useAuth } from './lib/auth.jsx'
-import { Spinner } from './components/States.jsx'
+import { FieldFailure, Forbidden, FullPageLoader, NotFound } from './components/PageStates.jsx'
+import { EmptyState, ErrorState, LoadingState, Spinner } from './components/States.jsx'
 
 import AiConfiguration from './pages/AiConfiguration.jsx'
 import AiIntelligence from './pages/AiIntelligence.jsx'
@@ -38,13 +39,7 @@ import WebsiteCollector from './pages/WebsiteCollector.jsx'
 function RequireAuth({ children }) {
   const { user, loading } = useAuth()
   const location = useLocation()
-  if (loading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center">
-        <Spinner className="h-5 w-5 text-foundry-600" />
-      </div>
-    )
-  }
+  if (loading) return <FullPageLoader label="Checking who is at the gate" />
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname }} />
   return children
 }
@@ -114,10 +109,77 @@ const DOMAIN_SCREENS = [
 ]
 
 
+/**
+ * Every in-page state on one screen, at the size it really renders, so the
+ * small loaders can be checked without waiting for a slow request to catch.
+ */
+function StatePreview() {
+  return (
+    <div className="mx-auto max-w-[1380px] px-4 py-6 sm:px-6">
+      <h1 className="text-[20px] font-bold tracking-tight text-neutral-900">In-page states</h1>
+      <p className="mt-1 text-[13px] text-neutral-500">
+        Dev preview. These are the components every page renders while it waits, fails or finds
+        nothing.
+      </p>
+
+      <div className="mt-6 space-y-8">
+        <section>
+          <p className="label">Inline spinner, as it sits in a button or a row</p>
+          <div className="flex items-center gap-4">
+            <button type="button" className="btn-primary">
+              <Spinner className="h-4 w-4" />
+              Saving
+            </button>
+            <Spinner className="h-3.5 w-3.5 text-soil-400" />
+            <Spinner className="h-5 w-5 text-soil-500" />
+            <Spinner className="h-8 w-8 text-soil-600" />
+          </div>
+        </section>
+
+        <section>
+          <p className="label">Panel loading state</p>
+          <LoadingState />
+        </section>
+
+        <section>
+          <p className="label">Error state</p>
+          <ErrorState
+            error={{ message: 'The ingestion worker did not answer in time.', status: 504 }}
+            onRetry={() => {}}
+          />
+        </section>
+
+        <section>
+          <p className="label">Empty state</p>
+          <div className="card">
+            <EmptyState
+              title="Nothing in this bed yet"
+              description="Run a collection job against a source and the documents will show up here."
+            />
+          </div>
+        </section>
+      </div>
+    </div>
+  )
+}
+
 export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+
+      {/* Dev-only previews of the farm states, reachable without signing in.
+          import.meta.env.DEV is statically false in a production build, so the
+          bundler drops these routes entirely. */}
+      {import.meta.env.DEV ? (
+        <>
+          <Route path="/preview" element={<StatePreview />} />
+          <Route path="/preview/loading" element={<FullPageLoader />} />
+          <Route path="/preview/404" element={<NotFound />} />
+          <Route path="/preview/403" element={<Forbidden />} />
+          <Route path="/preview/500" element={<FieldFailure />} />
+        </>
+      ) : null}
       <Route
         element={
           <RequireAuth>
@@ -184,7 +246,9 @@ export default function App() {
             }
           />
         ))}
-        <Route path="*" element={<Navigate to="/" replace />} />
+        {/* An unknown path inside the studio keeps the nav and shows the
+            scarecrow, rather than silently bouncing back to the overview. */}
+        <Route path="*" element={<NotFound embedded />} />
       </Route>
     </Routes>
   )

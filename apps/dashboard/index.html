@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#f5f7f6" />
+    <meta name="theme-color" content="#f5f7f2" />
     <title>GrowGuide Foundry</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -11,9 +11,124 @@
       href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
+    <!--
+      The boot screen below is plain HTML and CSS so the farm is on screen
+      before any JavaScript has parsed. It lives inside #root, which React
+      clears on its first render, so there is nothing to tear down by hand.
+    -->
+    <style>
+      body {
+        margin: 0;
+        background-color: #f5f7f2;
+        font-family: Inter, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+      }
+      .boot {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 18px;
+        background: linear-gradient(to bottom, #f0f9ff 0%, #f0f9f3 55%, #faf6f1 100%);
+      }
+      .boot-brand {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+        color: #143b25;
+      }
+      .boot-leaf {
+        width: 30px;
+        height: 30px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 10px;
+        background: linear-gradient(135deg, #53aa74, #1c5a36);
+        color: #fff;
+      }
+      .boot-scene {
+        width: 180px;
+        height: 20px;
+        border-radius: 999px;
+        overflow: hidden;
+        box-shadow: 0 6px 16px -8px rgba(87, 58, 43, 0.5);
+      }
+      .boot-label {
+        font-size: 12.5px;
+        color: #6f4833;
+      }
+      /* Same worm choreography as the app: one dash sliding along one burrow. */
+      .boot-worm path {
+        animation-duration: 2.8s;
+        animation-timing-function: linear;
+        animation-iteration-count: infinite;
+      }
+      .boot-trail {
+        stroke-dasharray: 130 170;
+        animation-name: bootTrail;
+      }
+      .boot-body {
+        stroke-dasharray: 60 240;
+        animation-name: bootBody;
+      }
+      .boot-head {
+        stroke-dasharray: 8 292;
+        animation-name: bootHead;
+      }
+      @keyframes bootTrail {
+        from { stroke-dashoffset: 370; }
+        to { stroke-dashoffset: 70; }
+      }
+      @keyframes bootBody {
+        from { stroke-dashoffset: 300; }
+        to { stroke-dashoffset: 0; }
+      }
+      @keyframes bootHead {
+        from { stroke-dashoffset: 248; }
+        to { stroke-dashoffset: -52; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .boot-worm path { animation: none; }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div class="boot">
+        <div class="boot-brand">
+          <span class="boot-leaf">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9">
+              <path d="M4 20c0-8 6-14 16-15 0 10-5 16-13 16H4z" stroke-linejoin="round" />
+              <path d="M8 20c2-5 5-8 9-10" stroke-linecap="round" />
+            </svg>
+          </span>
+          <span>GrowGuide Foundry</span>
+        </div>
+
+        <div class="boot-scene">
+          <svg viewBox="0 0 160 20" width="100%" height="100%" preserveAspectRatio="none" role="presentation" aria-hidden="true">
+            <rect x="0" y="0" width="160" height="20" fill="#6f4833" />
+            <rect x="0" y="0" width="160" height="4" fill="#8a5c3d" />
+            <g fill="#271a14" opacity="0.25">
+              <ellipse cx="26" cy="17" rx="4" ry="1.6" />
+              <ellipse cx="96" cy="18" rx="5" ry="1.6" />
+            </g>
+            <g class="boot-worm" fill="none" stroke-linecap="round">
+              <path class="boot-trail" d="M -8 13 Q 3 4 14 13 T 36 13 T 58 13 T 80 13 T 102 13 T 124 13 T 146 13 T 168 13" pathLength="300" stroke="#2f1f17" stroke-opacity="0.32" stroke-width="6.6" />
+              <path class="boot-body" d="M -8 13 Q 3 4 14 13 T 36 13 T 58 13 T 80 13 T 102 13 T 124 13 T 146 13 T 168 13" pathLength="300" stroke="#c87a86" stroke-width="4" />
+              <path class="boot-head" d="M -8 13 Q 3 4 14 13 T 36 13 T 58 13 T 80 13 T 102 13 T 124 13 T 146 13 T 168 13" pathLength="300" stroke="#b4626f" stroke-width="4.8" />
+            </g>
+          </svg>
+        </div>
+
+        <p class="boot-label">Turning the soil…</p>
+      </div>
+    </div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>
