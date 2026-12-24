@@ -1,4 +1,4 @@
-import { Component } from 'react'
+import { Component, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   FieldGate,
@@ -155,16 +155,29 @@ export function FieldFailure({
 }
 
 /**
- * The wait that owns the whole viewport -- session checks, route transitions,
- * the gap before the first screen is ready.
+ * The viewport-wide wait, used only by the auth gate.
+ *
+ * Deliberately quiet: no brandmark, no field, no hills. The gate re-checks the
+ * session on every load, so anything louder flashes a whole branded screen at
+ * someone who is already signed in. `delay` holds the render back so a fast
+ * check shows nothing at all rather than a blink.
  */
-export function FullPageLoader({ label = 'Turning the soil' }) {
+export function FullPageLoader({ label = 'Turning the soil', delay = 350 }) {
+  const [show, setShow] = useState(delay === 0)
+
+  useEffect(() => {
+    if (delay === 0) return undefined
+    const timer = setTimeout(() => setShow(true), delay)
+    return () => clearTimeout(timer)
+  }, [delay])
+
+  if (!show) return null
+
   return (
-    <FieldFrame>
-      <Brandmark />
-      <WormBurrowScene className="mx-auto h-5 w-48 rounded-full shadow-soil" />
-      <p className="mt-3 text-[13px] font-medium text-soil-800">{label}…</p>
-    </FieldFrame>
+    <div className="flex min-h-screen flex-col items-center justify-center gap-3">
+      <WormBurrowScene className="h-4 w-36 rounded-full" />
+      <p className="text-[12.5px] text-soil-700">{label}…</p>
+    </div>
   )
 }
 

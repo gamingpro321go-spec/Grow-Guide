@@ -174,7 +174,7 @@ export default function App() {
       {import.meta.env.DEV ? (
         <>
           <Route path="/preview" element={<StatePreview />} />
-          <Route path="/preview/loading" element={<FullPageLoader />} />
+          <Route path="/preview/loading" element={<FullPageLoader delay={0} />} />
           <Route path="/preview/404" element={<NotFound />} />
           <Route path="/preview/403" element={<Forbidden />} />
           <Route path="/preview/500" element={<FieldFailure />} />

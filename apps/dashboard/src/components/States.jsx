@@ -19,26 +19,17 @@ export function Spinner({ className = 'h-4 w-4' }) {
 
 export function LoadingState({ label = 'Working the soil' }) {
   return (
-    <div className="animate-fade-up space-y-4 py-4">
-      <div className="flex items-center gap-2.5 px-1">
-        <WormBurrowScene className="h-4 w-32 shrink-0 rounded-full" />
+    <div className="animate-fade-up space-y-3 py-3">
+      <div className="flex items-center gap-2.5">
+        <WormBurrowScene className="h-4 w-28 shrink-0 rounded-full" />
         <span className="text-[12.5px] font-medium text-soil-700">{label}…</span>
       </div>
-
-      {/* Unsown beds, waiting for the data to come up. */}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="card card-pad space-y-3">
-            <div className="skeleton h-3 w-24" />
-            <div className="skeleton h-7 w-16" />
-            <div className="skeleton h-2.5 w-32" />
-          </div>
-        ))}
-      </div>
-      <div className="card card-pad space-y-3">
-        <div className="skeleton h-4 w-40" />
-        <div className="skeleton h-10 w-full" />
-        <div className="skeleton h-10 w-5/6" />
+      {/* Three unsown furrows -- enough to hold the space without pretending to
+          be a whole page of cards inside what may be a small panel. */}
+      <div className="space-y-2">
+        <div className="skeleton h-8 w-full" />
+        <div className="skeleton h-8 w-11/12" />
+        <div className="skeleton h-8 w-4/5" />
       </div>
     </div>
   )
