@@ -514,25 +514,226 @@ function AccountsPanel({ roles }) {
   )
 }
 
+function PendingApprovalsPanel({ roles, onChanged }) {
+  const pending = useApi(() => api.pendingApprovals(), [])
+  const [roleByUser, setRoleByUser] = useState({})
+  const [busyId, setBusyId] = useState(null)
+  const [msg, setMsg] = useState(null)
+  const [err, setErr] = useState(null)
+
+  const items = pending.data || []
+  if (pending.loading || items.length === 0) return null
+
+  async function approve(user) {
+    setBusyId(user.id)
+    setErr(null)
+    setMsg(null)
+    try {
+      const role = roleByUser[user.id] || 'viewer'
+      await api.approveUser(user.id, role)
+      setMsg(`Approved ${user.email} as ${humanise(role)}.`)
+      pending.reload()
+      onChanged?.()
+    } catch (e) {
+      setErr(e.message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function reject(user) {
+    setBusyId(user.id)
+    setErr(null)
+    setMsg(null)
+    try {
+      await api.rejectUser(user.id)
+      setMsg(`Rejected and removed ${user.email}.`)
+      pending.reload()
+      onChanged?.()
+    } catch (e) {
+      setErr(e.message)
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  return (
+    <section className="card space-y-3 border-amber-200/80 bg-amber-50/70 p-4">
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-[13.5px] font-semibold text-amber-900">
+            Pending Account Approvals ({items.length})
+          </h2>
+          <p className="text-[12px] text-amber-800/80">
+            New signups waiting for your approval before they can log in.
+          </p>
+        </div>
+      </div>
+      {err ? <ErrorState error={err} /> : null}
+      {msg ? <SuccessBanner message={msg} /> : null}
+      <ul className="space-y-2">
+        {items.map((u) => (
+          <li
+            key={u.id}
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-black/[0.06] bg-white/90 px-3.5 py-2.5"
+          >
+            <div className="min-w-0">
+              <p className="truncate text-[13px] font-semibold text-neutral-900">
+                {u.full_name || u.email}
+              </p>
+              <p className="text-[11.5px] text-neutral-500">
+                {u.email} · requested {formatDateTime(u.created_at)}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                className="input !w-auto !py-1.5 text-[12px]"
+                value={roleByUser[u.id] || 'viewer'}
+                onChange={(e) => setRoleByUser((cur) => ({ ...cur, [u.id]: e.target.value }))}
+              >
+                {(roles || [{ role: 'viewer' }, { role: 'data_collector' }, { role: 'reviewer' }, { role: 'admin' }]).map((r) => (
+                  <option key={r.role} value={r.role}>
+                    {humanise(r.role)}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                className="btn-primary !py-1.5 !text-[12px]"
+                disabled={busyId === u.id}
+                onClick={() => approve(u)}
+              >
+                Approve
+              </button>
+              <button
+                type="button"
+                className="btn-secondary !py-1.5 !text-[12px]"
+                disabled={busyId === u.id}
+                onClick={() => reject(u)}
+              >
+                Reject
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function TotpSecurityPanel() {
+  const status = useApi(() => api.totpStatus(), [])
+  const [setupData, setSetupData] = useState(null)
+  const [code, setCode] = useState('')
+  const [msg, setMsg] = useState(null)
+  const [err, setErr] = useState(null)
+  const [busy, setBusy] = useState(false)
+
+  async function startSetup() {
+    setErr(null)
+    setMsg(null)
+    setBusy(true)
+    try {
+      const res = await api.totpSetup()
+      setSetupData(res)
+    } catch (e) {
+      setErr(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function confirmEnable(e) {
+    e.preventDefault()
+    setErr(null)
+    setMsg(null)
+    setBusy(true)
+    try {
+      await api.totpEnable(code.trim())
+      setMsg('TOTP authenticator enabled! You can now use it to reset forgotten passwords.')
+      setSetupData(null)
+      setCode('')
+      status.reload()
+    } catch (e2) {
+      setErr(e2.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="card space-y-3 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-[13.5px] font-semibold text-neutral-900">
+            My TOTP Authenticator (for Forgot Password)
+          </h2>
+          <p className="text-[12px] text-neutral-500">
+            Status:{' '}
+            <strong className={status.data?.enabled ? 'text-foundry-700' : 'text-amber-700'}>
+              {status.data?.enabled ? 'Enabled' : 'Not set up yet'}
+            </strong>
+          </p>
+        </div>
+        <button type="button" className="btn-secondary !py-1.5 !text-[12px]" onClick={startSetup} disabled={busy}>
+          {status.data?.enabled ? 'Rotate TOTP secret' : 'Set up TOTP'}
+        </button>
+      </div>
+      {err ? <ErrorState error={err} /> : null}
+      {msg ? <SuccessBanner message={msg} /> : null}
+      {setupData ? (
+        <form onSubmit={confirmEnable} className="space-y-3 rounded-xl border border-foundry-200/80 bg-foundry-50/70 p-3.5">
+          <p className="text-[12px] text-neutral-700">
+            Add this secret key in Google Authenticator, Apple Passwords, or Authy:
+          </p>
+          <p className="select-all rounded-lg border border-black/[0.08] bg-white px-3 py-2 font-mono text-[13px] font-semibold tracking-wider text-neutral-900">
+            {setupData.secret}
+          </p>
+          <p className="break-all font-mono text-[10.5px] text-neutral-500">
+            {setupData.otpauth_uri}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={6}
+              placeholder="6-digit code"
+              className="input !w-36 font-mono tracking-[0.2em]"
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              required
+            />
+            <button type="submit" className="btn-primary !py-2 !text-[12.5px]" disabled={busy}>
+              Verify &amp; Enable
+            </button>
+          </div>
+        </form>
+      ) : null}
+    </section>
+  )
+}
+
 export default function UsersAndRoles() {
   const [tab, setTab] = useState('accounts')
   const matrix = useApi(() => api.roleMatrix(), [])
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-neutral-900">
             Users and Roles
           </h1>
           <p className="mt-1 max-w-3xl text-sm text-neutral-600">
-            Seven roles separating different kinds of act rather than levels of seniority. The
-            table below is generated from the same definition the API enforces, so what it shows
-            is what the backend will actually accept.
+            Approve new signup requests, assign roles, create accounts directly, and configure TOTP
+            authenticator recovery.
           </p>
         </div>
         <CreateUser roles={matrix.data?.roles} onDone={() => matrix.reload()} />
       </header>
+
+      <PendingApprovalsPanel roles={matrix.data?.roles} onChanged={() => matrix.reload()} />
+      <TotpSecurityPanel />
 
       <nav className="flex gap-1 border-b border-neutral-200">
         {[

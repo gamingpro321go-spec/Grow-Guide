@@ -5,10 +5,12 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.schemas import TokenResponse, UserCreate, UserRead
+from app.auth import totp as totp_service
 from app.auth.dependencies import client_fingerprint, get_current_user, require_admin
 from app.auth.security import (
     WeakPasswordError,
@@ -17,11 +19,31 @@ from app.auth.security import (
     verify_password,
 )
 from app.core.config import settings
-from app.database.models import User
+from app.database.models import User, UserRole
 from app.database.session import get_db
 from app.services import audit
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+class SignupRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+    full_name: str | None = Field(default=None, max_length=200)
+    password: str = Field(min_length=8, max_length=200)
+
+
+class ApproveUserRequest(BaseModel):
+    role: UserRole = UserRole.VIEWER
+
+
+class TotpCodeRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=12)
+
+
+class TotpResetPasswordRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+    totp_code: str = Field(min_length=6, max_length=12)
+    new_password: str = Field(min_length=8, max_length=200)
 
 
 @router.post("/login", response_model=TokenResponse)
@@ -38,7 +60,7 @@ def login(
     stored = user.hashed_password if user else "$2b$12$" + "x" * 53
     password_ok = verify_password(form.password, stored)
 
-    if user is None or not password_ok or not user.is_active:
+    if user is None or not password_ok:
         audit.record(
             db,
             action="auth.login_failed",
@@ -52,6 +74,17 @@ def login(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",
             headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    if not user.is_active:
+        if totp_service.is_pending_approval(user.email):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Your account is pending administrator approval. Please wait for an admin to approve your access.",
+            )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This account is currently disabled. Contact an administrator.",
         )
 
     user.last_login_at = datetime.now(UTC)
@@ -130,3 +163,228 @@ def create_user(
         user_agent=user_agent,
     )
     return UserRead.model_validate(user)
+
+
+# --- Public Sign-Up (requires admin approval) -------------------------------
+
+
+@router.post("/signup", status_code=status.HTTP_201_CREATED)
+def signup(
+    payload: SignupRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Create a new account that waits for administrator approval before login."""
+    email = payload.email.strip().lower()
+    if "@" not in email:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Please enter a valid email address.",
+        )
+    if db.scalar(select(User).where(User.email == email)):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="That email is already registered.",
+        )
+    try:
+        hashed = hash_password(payload.password)
+    except WeakPasswordError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
+
+    user = User(
+        email=email,
+        full_name=(payload.full_name or "").strip() or None,
+        hashed_password=hashed,
+        role=UserRole.VIEWER,
+        is_active=False,
+    )
+    db.add(user)
+    db.flush()
+    totp_service.mark_pending_approval(email)
+
+    ip, user_agent = client_fingerprint(request)
+    audit.record(
+        db,
+        action="auth.signup_requested",
+        entity_type="user",
+        entity_id=user.id,
+        summary=f"New account requested by {user.email} (awaiting admin approval)",
+        ip_address=ip,
+        user_agent=user_agent,
+    )
+    db.commit()
+    return {
+        "status": "pending_approval",
+        "email": user.email,
+        "message": "Account created! It is now waiting for administrator approval before you can sign in.",
+    }
+
+
+@router.get("/pending-approvals", response_model=list[UserRead])
+def list_pending_approvals(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_admin),
+) -> list[UserRead]:
+    """List accounts that signed up and are waiting for admin approval."""
+    pending_emails = set(totp_service.list_pending_emails())
+    if not pending_emails:
+        return []
+    users = db.scalars(
+        select(User)
+        .where(User.is_active.is_(False))
+        .order_by(User.created_at.desc())
+    ).all()
+    return [UserRead.model_validate(u) for u in users if u.email.lower() in pending_emails]
+
+
+@router.post("/users/{user_id}/approve", response_model=UserRead)
+def approve_user(
+    user_id: str,
+    payload: ApproveUserRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+) -> UserRead:
+    import uuid as _uuid
+
+    user = db.get(User, _uuid.UUID(user_id))
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    user.is_active = True
+    user.role = payload.role
+    totp_service.clear_pending_approval(user.email)
+
+    ip, user_agent = client_fingerprint(request)
+    audit.record(
+        db,
+        action="user.approved",
+        actor=audit.user_actor(current_user),
+        entity_type="user",
+        entity_id=user.id,
+        summary=f"Approved {user.email} with role {user.role.value}",
+        payload={"role": user.role.value},
+        ip_address=ip,
+        user_agent=user_agent,
+    )
+    db.commit()
+    return UserRead.model_validate(user)
+
+
+@router.post("/users/{user_id}/reject")
+def reject_user(
+    user_id: str,
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_admin),
+) -> dict:
+    import uuid as _uuid
+
+    user = db.get(User, _uuid.UUID(user_id))
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    email = user.email
+    totp_service.clear_pending_approval(email)
+    db.delete(user)
+
+    ip, user_agent = client_fingerprint(request)
+    audit.record(
+        db,
+        action="user.rejected",
+        actor=audit.user_actor(current_user),
+        summary=f"Rejected and removed pending signup {email}",
+        ip_address=ip,
+        user_agent=user_agent,
+    )
+    db.commit()
+    return {"status": "rejected", "email": email}
+
+
+# --- TOTP Setup & Forgot Password Reset -------------------------------------
+
+
+@router.get("/totp/status")
+def totp_status(current_user: User = Depends(get_current_user)) -> dict:
+    entry = totp_service.get_user_totp(str(current_user.id))
+    return {"enabled": bool(entry and entry.get("enabled"))}
+
+
+@router.post("/totp/setup")
+def totp_setup(current_user: User = Depends(get_current_user)) -> dict:
+    secret = totp_service.generate_totp_secret()
+    totp_service.set_user_totp(str(current_user.id), secret, enabled=False)
+    uri = totp_service.provisioning_uri(secret, current_user.email)
+    return {
+        "secret": secret,
+        "otpauth_uri": uri,
+        "issuer": "GrowGuide Foundry",
+        "email": current_user.email,
+    }
+
+
+@router.post("/totp/enable")
+def totp_enable(
+    payload: TotpCodeRequest,
+    current_user: User = Depends(get_current_user),
+) -> dict:
+    entry = totp_service.get_user_totp(str(current_user.id))
+    if not entry or not entry.get("secret"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Call /auth/totp/setup first to generate a secret.",
+        )
+    if not totp_service.verify_totp(entry["secret"], payload.code):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid 6-digit authenticator code. Check your app clock and try again.",
+        )
+    totp_service.set_user_totp(str(current_user.id), entry["secret"], enabled=True)
+    return {"enabled": True, "message": "TOTP authenticator enabled for password resets."}
+
+
+@router.post("/forgot-password/totp")
+def reset_password_with_totp(
+    payload: TotpResetPasswordRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> dict:
+    """Reset a forgotten password using a 6-digit TOTP authenticator code (no email/SMS OTP)."""
+    email = payload.email.strip().lower()
+    user = db.scalar(select(User).where(User.email == email))
+    if user is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No account found for that email.",
+        )
+    entry = totp_service.get_user_totp(str(user.id))
+    if not entry or not entry.get("enabled") or not entry.get("secret"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="TOTP is not enabled on this account yet. Ask an administrator to reset your password or enable TOTP in Settings.",
+        )
+    if not totp_service.verify_totp(entry["secret"], payload.totp_code):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid 6-digit TOTP code.",
+        )
+    try:
+        user.hashed_password = hash_password(payload.new_password)
+    except WeakPasswordError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        ) from exc
+
+    ip, user_agent = client_fingerprint(request)
+    audit.record(
+        db,
+        action="auth.password_reset_totp",
+        actor=audit.user_actor(user),
+        entity_type="user",
+        entity_id=user.id,
+        summary=f"Password reset via TOTP for {user.email}",
+        ip_address=ip,
+        user_agent=user_agent,
+    )
+    db.commit()
+    return {"status": "ok", "message": "Password updated successfully. You can now sign in."}

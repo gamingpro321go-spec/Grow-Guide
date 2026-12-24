@@ -56,6 +56,7 @@ export function apiBaseUrl() {
 }
 
 const TOKEN_KEY = 'foundry.token'
+const USER_KEY = 'foundry.user'
 
 export function getToken() {
   return localStorage.getItem(TOKEN_KEY)
@@ -63,7 +64,24 @@ export function getToken() {
 
 export function setToken(token) {
   if (token) localStorage.setItem(TOKEN_KEY, token)
-  else localStorage.removeItem(TOKEN_KEY)
+  else {
+    localStorage.removeItem(TOKEN_KEY)
+    localStorage.removeItem(USER_KEY)
+  }
+}
+
+export function getCachedUser() {
+  try {
+    const raw = localStorage.getItem(USER_KEY)
+    return raw ? JSON.parse(raw) : null
+  } catch {
+    return null
+  }
+}
+
+export function setCachedUser(user) {
+  if (user) localStorage.setItem(USER_KEY, JSON.stringify(user))
+  else localStorage.removeItem(USER_KEY)
 }
 
 /**
@@ -455,6 +473,16 @@ export const api = {
   resetUserPassword: (id, payload) =>
     request(`/users/${id}/password`, { method: 'POST', body: payload }),
   createUser: (payload) => request('/auth/users', { method: 'POST', body: payload }),
+  signup: (payload) => request('/auth/signup', { method: 'POST', body: payload }),
+  pendingApprovals: () => request('/auth/pending-approvals'),
+  approveUser: (id, role = 'viewer') =>
+    request(`/auth/users/${id}/approve`, { method: 'POST', body: { role } }),
+  rejectUser: (id) => request(`/auth/users/${id}/reject`, { method: 'POST' }),
+  totpStatus: () => request('/auth/totp/status'),
+  totpSetup: () => request('/auth/totp/setup', { method: 'POST' }),
+  totpEnable: (code) => request('/auth/totp/enable', { method: 'POST', body: { code } }),
+  resetPasswordTotp: (payload) =>
+    request('/auth/forgot-password/totp', { method: 'POST', body: payload }),
 
   // --- Cross-cutting quality ---------------------------------------------
   qualityConflicts: (params = {}) =>

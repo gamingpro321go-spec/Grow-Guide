@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
-import { ApiError, FailureKind, apiBaseUrl, awaitApiReady } from '../lib/api.js'
+import { ApiError, FailureKind, api, apiBaseUrl, awaitApiReady } from '../lib/api.js'
 import { useAuth } from '../lib/auth.jsx'
 import { Spinner } from '../components/States.jsx'
 
@@ -8,9 +8,16 @@ export default function Login() {
   const { user, login, loading } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
+
+  // 'signin' | 'signup' | 'forgot'
+  const [mode, setMode] = useState('signin')
   const [email, setEmail] = useState('')
+  const [fullName, setFullName] = useState('')
   const [password, setPassword] = useState('')
+  const [totpCode, setTotpCode] = useState('')
+  const [remember, setRemember] = useState(true)
   const [error, setError] = useState(null)
+  const [success, setSuccess] = useState(null)
   const [submitting, setSubmitting] = useState(false)
   const [waking, setWaking] = useState(null)
 
@@ -23,28 +30,66 @@ export default function Login() {
   }
   if (user) return <Navigate to={location.state?.from || '/'} replace />
 
+  function switchMode(next) {
+    setMode(next)
+    setError(null)
+    setSuccess(null)
+    setPassword('')
+    setTotpCode('')
+  }
+
+  async function ensureAwake() {
+    const ready = await awaitApiReady({
+      onAttempt: (attempt, total) => setWaking(attempt === 1 ? null : { attempt, total }),
+    })
+    setWaking(null)
+    if (!ready.awake) {
+      throw new Error(
+        ready.lastError?.message || `The Foundry API at ${apiBaseUrl()} did not respond.`,
+      )
+    }
+  }
+
   async function handleSubmit(event) {
     event.preventDefault()
     setError(null)
+    setSuccess(null)
     setSubmitting(true)
     setWaking(null)
     try {
-      const ready = await awaitApiReady({
-        onAttempt: (attempt, total) =>
-          setWaking(attempt === 1 ? null : { attempt, total }),
-      })
-      setWaking(null)
+      await ensureAwake()
 
-      if (!ready.awake) {
-        setError(
-          ready.lastError?.message ||
-            `The Foundry API at ${apiBaseUrl()} did not respond.`,
-        )
+      if (mode === 'signin') {
+        await login(email.trim(), password)
+        navigate(location.state?.from || '/', { replace: true })
         return
       }
 
-      await login(email.trim(), password)
-      navigate(location.state?.from || '/', { replace: true })
+      if (mode === 'signup') {
+        const res = await api.signup({
+          email: email.trim(),
+          full_name: fullName.trim() || null,
+          password,
+        })
+        setSuccess(
+          res?.message ||
+            'Account created! Waiting for administrator approval before you can sign in.',
+        )
+        setPassword('')
+        return
+      }
+
+      if (mode === 'forgot') {
+        const res = await api.resetPasswordTotp({
+          email: email.trim(),
+          totp_code: totpCode.trim(),
+          new_password: password,
+        })
+        setSuccess(res?.message || 'Password updated! You can now sign in.')
+        setMode('signin')
+        setPassword('')
+        setTotpCode('')
+      }
     } catch (err) {
       if (err instanceof ApiError && err.kind === FailureKind.INVALID_CREDENTIALS) {
         setError('That email and password combination was not accepted.')
@@ -66,9 +111,9 @@ export default function Login() {
         style={{ animationDelay: '-4s' }}
       />
 
-      <div className="relative w-full max-w-[390px] animate-fade-up">
-        <div className="mb-6 text-center">
-          <div className="mx-auto mb-3.5 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-foundry-400 to-foundry-700 text-white shadow-glow">
+      <div className="relative w-full max-w-[405px] animate-fade-up">
+        <div className="mb-5 text-center">
+          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-foundry-400 to-foundry-700 text-white shadow-glow">
             <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.9">
               <path d="M4 20c0-8 6-14 16-15 0 10-5 16-13 16H4z" strokeLinejoin="round" />
               <path d="M8 20c2-5 5-8 9-10" strokeLinecap="round" />
@@ -77,15 +122,73 @@ export default function Login() {
           <h1 className="text-[22px] font-bold tracking-tight text-neutral-900">
             GrowGuide Foundry
           </h1>
-          <p className="mt-1 text-[13px] text-neutral-500">
-            Agricultural Knowledge Studio
-          </p>
+          <p className="mt-0.5 text-[13px] text-neutral-500">Agricultural Knowledge Studio</p>
         </div>
 
         <form
           onSubmit={handleSubmit}
-          className="rounded-3xl border border-white/70 bg-white/80 p-6 shadow-apple-lg backdrop-blur-2xl space-y-4"
+          className="space-y-4 rounded-3xl border border-white/70 bg-white/80 p-6 shadow-apple-lg backdrop-blur-2xl"
         >
+          {/* Apple segmented control */}
+          {mode !== 'forgot' ? (
+            <div className="grid grid-cols-2 rounded-xl bg-black/[0.05] p-1">
+              <button
+                type="button"
+                onClick={() => switchMode('signin')}
+                className={`rounded-lg py-1.5 text-[12.5px] font-semibold transition-all duration-150 ${
+                  mode === 'signin'
+                    ? 'bg-white text-neutral-900 shadow-apple-pill'
+                    : 'text-neutral-500 hover:text-neutral-800'
+                }`}
+              >
+                Sign in
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode('signup')}
+                className={`rounded-lg py-1.5 text-[12.5px] font-semibold transition-all duration-150 ${
+                  mode === 'signup'
+                    ? 'bg-white text-neutral-900 shadow-apple-pill'
+                    : 'text-neutral-500 hover:text-neutral-800'
+                }`}
+              >
+                Create account
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-[14px] font-semibold text-neutral-900">Reset with TOTP</p>
+                <p className="text-[11.5px] text-neutral-500">
+                  Enter the 6-digit code from your authenticator app
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => switchMode('signin')}
+                className="text-[12px] font-medium text-foundry-700 hover:underline"
+              >
+                Back
+              </button>
+            </div>
+          )}
+
+          {mode === 'signup' ? (
+            <div>
+              <label className="label" htmlFor="fullName">
+                Full name
+              </label>
+              <input
+                id="fullName"
+                type="text"
+                className="input"
+                placeholder="Your name"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+              />
+            </div>
+          ) : null}
+
           <div>
             <label className="label" htmlFor="email">
               Email
@@ -95,31 +198,86 @@ export default function Login() {
               type="email"
               autoComplete="username"
               className="input"
-              placeholder="admin@growguide.local"
+              placeholder="name@growguide.local"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
             />
           </div>
+
+          {mode === 'forgot' ? (
+            <div>
+              <label className="label" htmlFor="totp">
+                6-digit TOTP Code
+              </label>
+              <input
+                id="totp"
+                type="text"
+                inputMode="numeric"
+                maxLength={6}
+                className="input font-mono tracking-[0.25em]"
+                placeholder="123456"
+                value={totpCode}
+                onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                required
+              />
+            </div>
+          ) : null}
+
           <div>
-            <label className="label" htmlFor="password">
-              Password
-            </label>
+            <div className="flex items-center justify-between">
+              <label className="label" htmlFor="password">
+                {mode === 'forgot' ? 'New password' : 'Password'}
+              </label>
+              {mode === 'signin' ? (
+                <button
+                  type="button"
+                  onClick={() => switchMode('forgot')}
+                  className="mb-1.5 text-[11px] font-medium text-foundry-700 hover:underline"
+                >
+                  Forgot password?
+                </button>
+              ) : null}
+            </div>
             <input
               id="password"
               type="password"
-              autoComplete="current-password"
+              autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
               className="input"
-              placeholder="••••••••"
+              placeholder={mode === 'signin' ? '••••••••' : 'At least 10 characters'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
             />
           </div>
 
+          {mode === 'signin' ? (
+            <label className="flex cursor-pointer items-center gap-2 text-[12px] text-neutral-600">
+              <input
+                type="checkbox"
+                checked={remember}
+                onChange={(e) => setRemember(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-neutral-300 text-foundry-600 focus:ring-foundry-500"
+              />
+              Keep me signed in on this device (30 days)
+            </label>
+          ) : null}
+
+          {mode === 'signup' ? (
+            <p className="rounded-xl border border-amber-200/80 bg-amber-50/85 px-3 py-2 text-[11.5px] text-amber-800">
+              New accounts require administrator approval before you can sign in.
+            </p>
+          ) : null}
+
           {error ? (
             <div className="animate-scale-in rounded-xl border border-rose-200/80 bg-rose-50/90 px-3 py-2 text-[12.5px] text-rose-700">
               {error}
+            </div>
+          ) : null}
+
+          {success ? (
+            <div className="animate-scale-in rounded-xl border border-foundry-200/80 bg-foundry-50/90 px-3 py-2 text-[12.5px] text-foundry-800">
+              {success}
             </div>
           ) : null}
 
@@ -140,9 +298,21 @@ export default function Login() {
             </div>
           ) : null}
 
-          <button type="submit" className="btn-primary w-full !py-2.5 !text-[13.5px]" disabled={submitting}>
+          <button
+            type="submit"
+            className="btn-primary w-full !py-2.5 !text-[13.5px]"
+            disabled={submitting}
+          >
             {submitting ? <Spinner className="h-4 w-4" /> : null}
-            {waking ? 'Waking server…' : submitting ? 'Signing in…' : 'Sign in'}
+            {waking
+              ? 'Waking server…'
+              : submitting
+                ? 'Working…'
+                : mode === 'signin'
+                  ? 'Sign in'
+                  : mode === 'signup'
+                    ? 'Request Account Access'
+                    : 'Reset Password with TOTP'}
           </button>
 
           <div className="pt-1 text-center">

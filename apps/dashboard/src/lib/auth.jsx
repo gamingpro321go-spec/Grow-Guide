@@ -1,11 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
-import { api, getToken, setToken } from './api.js'
+import { api, getCachedUser, getToken, setCachedUser, setToken } from './api.js'
 
 const AuthContext = createContext(null)
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null)
-  const [loading, setLoading] = useState(true)
+  // Hydrate immediately from localStorage so returning users skip the login
+  // screen and spinner entirely — even on slow or waking free-tier backends.
+  const [user, setUser] = useState(() => (getToken() ? getCachedUser() : null))
+  const [loading, setLoading] = useState(() => Boolean(getToken() && !getCachedUser()))
 
   useEffect(() => {
     let cancelled = false
@@ -16,9 +18,18 @@ export function AuthProvider({ children }) {
       }
       try {
         const me = await api.me()
-        if (!cancelled) setUser(me)
-      } catch {
-        setToken(null)
+        if (!cancelled) {
+          setUser(me)
+          setCachedUser(me)
+        }
+      } catch (err) {
+        // Only wipe the saved session when the server explicitly rejects the
+        // token with HTTP 401. Never log the user out on a cold start, timeout,
+        // or temporary network drop.
+        if (err?.status === 401) {
+          setToken(null)
+          if (!cancelled) setUser(null)
+        }
       } finally {
         if (!cancelled) setLoading(false)
       }
@@ -32,12 +43,14 @@ export function AuthProvider({ children }) {
   const login = useCallback(async (email, password) => {
     const result = await api.login(email, password)
     setToken(result.access_token)
+    setCachedUser(result.user)
     setUser(result.user)
     return result.user
   }, [])
 
   const logout = useCallback(() => {
     setToken(null)
+    setCachedUser(null)
     setUser(null)
   }, [])
 
@@ -49,9 +62,6 @@ export function AuthProvider({ children }) {
       logout,
       isAdmin: user?.role === 'admin',
       canReview: ['admin', 'reviewer', 'subject_matter_reviewer'].includes(user?.role),
-      // Approving a high-risk claim -- pesticide, chemical, dose, veterinary
-      // -- needs agricultural judgement, not account seniority. The admin role
-      // deliberately does not carry it; the backend enforces the same rule.
       canReviewHighRisk: user?.role === 'subject_matter_reviewer',
     }),
     [user, loading, login, logout],

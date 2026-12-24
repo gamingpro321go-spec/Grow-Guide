@@ -38,7 +38,7 @@ class Settings(BaseSettings):
 
     # --- Security --------------------------------------------------------
     secret_key: SecretStr = Field(default=SecretStr("dev-insecure-change-me"))
-    access_token_expire_minutes: int = 60 * 8
+    access_token_expire_minutes: int = 60 * 24 * 30  # 30 days persistent sign-in
     jwt_algorithm: str = "HS256"
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
 
