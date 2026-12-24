@@ -5,47 +5,105 @@
 @layer base {
   html {
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   }
+
   body {
-    @apply bg-neutral-50 text-neutral-800;
+    @apply text-neutral-900 selection:bg-foundry-200 selection:text-foundry-950;
+    background-color: #f4f6f5;
+    background-image:
+      radial-gradient(at 8% 0%, rgba(134, 200, 158, 0.16) 0px, transparent 42%),
+      radial-gradient(at 92% 4%, rgba(125, 195, 212, 0.12) 0px, transparent 38%),
+      radial-gradient(at 50% 100%, rgba(218, 240, 225, 0.22) 0px, transparent 45%);
+    background-attachment: fixed;
+  }
+
+  /* Sleek macOS-style scrollbars */
+  ::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(20, 30, 24, 0.14);
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(20, 30, 24, 0.26);
   }
 }
 
 @layer components {
   .card {
-    @apply rounded-xl border border-neutral-200 bg-white shadow-sm;
+    @apply rounded-2xl border border-black/[0.06] bg-white/85 backdrop-blur-xl shadow-apple
+           transition-all duration-200 ease-spring;
+  }
+  .card-interactive {
+    @apply card hover:-translate-y-0.5 hover:border-foundry-300/60 hover:bg-white
+           hover:shadow-apple-lg active:translate-y-0;
   }
   .card-pad {
-    @apply p-5;
+    @apply p-4 sm:p-5;
   }
+  .glass {
+    @apply border border-white/60 bg-white/75 backdrop-blur-2xl shadow-apple;
+  }
+
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2
-           text-sm font-medium transition focus:outline-none focus:ring-2
-           focus:ring-foundry-400 focus:ring-offset-1 disabled:opacity-50
-           disabled:cursor-not-allowed;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 py-2
+           text-[13px] font-medium tracking-[-0.01em] transition-all duration-150
+           ease-spring focus:outline-none focus:ring-2 focus:ring-foundry-400/50
+           focus:ring-offset-1 active:scale-[0.97] disabled:opacity-50
+           disabled:cursor-not-allowed disabled:active:scale-100;
   }
   .btn-primary {
-    @apply btn bg-foundry-600 text-white hover:bg-foundry-700;
+    @apply btn bg-gradient-to-b from-foundry-500 to-foundry-700 text-white shadow-glow
+           hover:from-foundry-400 hover:to-foundry-600;
   }
   .btn-secondary {
-    @apply btn border border-neutral-300 bg-white text-neutral-700 hover:bg-neutral-50;
+    @apply btn border border-black/[0.08] bg-white/90 text-neutral-800 shadow-apple-pill
+           hover:bg-white hover:border-black/[0.14];
   }
+  .btn-ghost {
+    @apply btn text-neutral-600 hover:bg-black/[0.05] hover:text-neutral-900;
+  }
+
   .label {
-    @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-neutral-500;
+    @apply mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.06em] text-neutral-500;
   }
   .input {
-    @apply w-full rounded-lg border border-neutral-300 bg-white px-3 py-2 text-sm
-           text-neutral-800 placeholder-neutral-400 focus:border-foundry-500
-           focus:outline-none focus:ring-1 focus:ring-foundry-500;
+    @apply w-full rounded-xl border border-black/[0.1] bg-white/90 px-3 py-2 text-[13px]
+           text-neutral-900 placeholder-neutral-400 shadow-inner shadow-black/[0.02]
+           transition-all duration-150 focus:border-foundry-500 focus:bg-white
+           focus:outline-none focus:ring-4 focus:ring-foundry-500/15;
   }
   .chip {
-    @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium;
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px]
+           font-medium tracking-[-0.01em] ring-1 ring-inset ring-black/[0.05];
   }
   .th {
-    @apply whitespace-nowrap px-4 py-2.5 text-left text-xs font-semibold
-           uppercase tracking-wide text-neutral-500;
+    @apply whitespace-nowrap px-4 py-2.5 text-left text-[11px] font-semibold
+           uppercase tracking-[0.05em] text-neutral-500;
   }
   .td {
-    @apply px-4 py-3 text-sm text-neutral-700 align-top;
+    @apply px-4 py-3 text-[13px] text-neutral-700 align-top;
+  }
+
+  .skeleton {
+    background: linear-gradient(
+      90deg,
+      rgba(229, 233, 230, 0.55) 25%,
+      rgba(244, 246, 245, 0.95) 50%,
+      rgba(229, 233, 230, 0.55) 75%
+    );
+    background-size: 200% 100%;
+    @apply animate-shimmer rounded-xl;
+  }
+
+  .page-enter {
+    @apply animate-fade-up;
   }
 }
